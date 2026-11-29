@@ -1,6 +1,7 @@
 // frontend/src/pages/RoomForm.js
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { FaArrowLeft, FaBed, FaUsers, FaMoneyBillWave, FaSlidersH, FaListUl, FaAlignLeft } from 'react-icons/fa';
 import { roomAPI } from '../services/api';
 import { toast } from 'react-toastify';
 
@@ -138,16 +139,19 @@ const RoomForm = () => {
   };
 
   return (
-    <div>
-      <div className="topbar">
-        <h1 className="topbar-title">{isEdit ? 'Edit Room' : 'Add New Room'}</h1>
-      </div>
+    <div className="room-form-page">
+      <header className="room-form-header">
+        <div className="room-form-heading">
+          <button type="button" className="room-form-back-link" onClick={() => navigate('/rooms')}><FaArrowLeft aria-hidden="true" /> Back to Rooms</button>
+          <div className="room-form-title-row"><span><FaBed aria-hidden="true" /></span><div><h1>{isEdit ? 'Edit Room' : 'Add New Room'}</h1><p>{isEdit ? 'Update room details, capacity, and pricing.' : 'Add a room to the hotel inventory and set its key details.'}</p></div></div>
+        </div>
+      </header>
 
-      <div className="content-wrapper">
-        <div className="card">
+      <div className="content-wrapper room-form-content">
+        <div className="card room-form-card">
           <form onSubmit={handleSubmit}>
             {/* Basic Information */}
-            <h3 style={{ marginBottom: '1.5rem' }}>Basic Information</h3>
+            <div className="room-form-section-title"><span><FaBed aria-hidden="true" /></span><div><h2>Basic Room Information</h2><p>Identify the room and choose its layout and view.</p></div></div>
             <div className="form-grid">
               <div className="form-group">
                 <label className="form-label required">Room Number</label>
@@ -208,35 +212,6 @@ const RoomForm = () => {
               </div>
 
               <div className="form-group">
-                <label className="form-label required">Base Price (per night)</label>
-                <input
-                  type="number"
-                  name="basePrice"
-                  className="form-control"
-                  value={formData.basePrice}
-                  onChange={handleChange}
-                  min="0"
-                  step="0.01"
-                  required
-                  placeholder="Weekday price"
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Weekend Price (per night)</label>
-                <input
-                  type="number"
-                  name="weekendPrice"
-                  className="form-control"
-                  value={formData.weekendPrice}
-                  onChange={handleChange}
-                  min="0"
-                  step="0.01"
-                  placeholder="Leave empty to use base price"
-                />
-              </div>
-
-              <div className="form-group">
                 <label className="form-label required">Bed Configuration</label>
                 <select
                   name="bedConfiguration"
@@ -285,8 +260,22 @@ const RoomForm = () => {
               </div>
             </div>
 
+            <section className="room-form-pricing-section">
+              <div className="room-form-section-title"><span><FaMoneyBillWave aria-hidden="true" /></span><div><h2>Room Pricing</h2><p>Enter nightly room rates in LKR.</p></div></div>
+              <div className="form-grid">
+                <div className="form-group">
+                  <label className="form-label required">Base Price per Night (LKR)</label>
+                  <input type="number" name="basePrice" className="form-control" value={formData.basePrice} onChange={handleChange} min="0" step="0.01" required placeholder="Weekday price in LKR" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Weekend Price per Night (LKR)</label>
+                  <input type="number" name="weekendPrice" className="form-control" value={formData.weekendPrice} onChange={handleChange} min="0" step="0.01" placeholder="Leave empty to use base price" />
+                </div>
+              </div>
+            </section>
+
             {/* Capacity */}
-            <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem' }}>Capacity</h3>
+            <div className="room-form-section-title"><span><FaUsers aria-hidden="true" /></span><div><h2>Room Capacity</h2><p>Set the supported adult, child, and total occupancy.</p></div></div>
             <div className="form-grid">
               <div className="form-group">
                 <label className="form-label required">Max Adults</label>
@@ -328,7 +317,7 @@ const RoomForm = () => {
             </div>
 
             {/* Features */}
-            <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem' }}>Features</h3>
+            <div className="room-form-section-title"><span><FaSlidersH aria-hidden="true" /></span><div><h2>Room Features</h2><p>Choose supported room preferences and facilities.</p></div></div>
             <div className="form-grid">
               <div className="form-group">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -397,7 +386,7 @@ const RoomForm = () => {
             </div>
 
             {/* Amenities */}
-            <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem' }}>Amenities</h3>
+            <div className="room-form-section-title"><span><FaListUl aria-hidden="true" /></span><div><h2>Amenities</h2><p>Add the amenities available in this room.</p></div></div>
             <div className="form-group">
               <label className="form-label">Add Amenities</label>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -444,7 +433,7 @@ const RoomForm = () => {
             <p className="form-help">Common amenities: WiFi, AC, TV, Mini Bar, Safe, Coffee Maker, Hair Dryer, Iron, Microwave</p>
 
             {/* Description */}
-            <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem' }}>Description</h3>
+            <div className="room-form-section-title"><span><FaAlignLeft aria-hidden="true" /></span><div><h2>Room Description</h2><p>Add optional information about the room.</p></div></div>
             <div className="form-group full-width">
               <label className="form-label">Room Description</label>
               <textarea
@@ -458,7 +447,7 @@ const RoomForm = () => {
             </div>
 
             {/* Submit Buttons */}
-            <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>
+            <div className="room-form-actions">
               <button type="submit" className="btn btn-primary" disabled={loading}>
                 {loading ? 'Saving...' : (isEdit ? 'Update Room' : 'Create Room')}
               </button>

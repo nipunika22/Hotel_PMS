@@ -35,6 +35,7 @@ const HousekeepingEnhanced = () => {
   const [rooms, setRooms] = useState([]);
   const [staffList, setStaffList] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [syncResult, setSyncResult] = useState(null);
   const [activeTab, setActiveTab] = useState('tasks');
@@ -73,17 +74,21 @@ const HousekeepingEnhanced = () => {
   // Load data
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadErrors([]);
     const [taskResult, roomResult, staffResult] = await Promise.allSettled([
       housekeepingAPI.getTasks(),
       roomAPI.getRooms(),
       canManage ? housekeepingAPI.getStaff() : Promise.resolve({ data: [] })
     ]);
-    if (taskResult.status === 'fulfilled') setTasks(taskResult.value.data);
-    else toast.error('Failed to load housekeeping tasks');
-    if (roomResult.status === 'fulfilled') setRooms(roomResult.value.data);
-    else toast.error('Failed to load room readiness');
-    if (staffResult.status === 'fulfilled') setStaffList(staffResult.value.data);
-    else toast.error('Failed to load housekeeping staff');
+    const errors = [];
+    if (taskResult.status === 'fulfilled') setTasks(Array.isArray(taskResult.value.data) ? taskResult.value.data : []);
+    else errors.push('housekeeping tasks');
+    if (roomResult.status === 'fulfilled') setRooms(Array.isArray(roomResult.value.data) ? roomResult.value.data : []);
+    else errors.push('room readiness');
+    if (canManage && staffResult.status === 'fulfilled') setStaffList(Array.isArray(staffResult.value.data) ? staffResult.value.data : []);
+    else if (canManage) errors.push('housekeeping staff');
+    setLoadErrors(errors);
+    if (errors.length) toast.error(`Could not load ${errors.join(', ')}.`);
     setLoading(false);
   }, [canManage]);
 
@@ -336,6 +341,10 @@ const HousekeepingEnhanced = () => {
           </button>
         )}
       </PageHeader>
+
+      {loadErrors.length > 0 && <div className="ops-data-warning" role="alert">
+        Could not load {loadErrors.join(', ')}. <button type="button" className="btn btn-ghost btn-sm" onClick={fetchData}>Retry</button>
+      </div>}
 
       {syncResult && (
         <div role="status" className="card" style={{ padding: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>

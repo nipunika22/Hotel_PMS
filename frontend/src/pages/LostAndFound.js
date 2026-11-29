@@ -31,6 +31,7 @@ const LostAndFound = () => {
   const [items, setItems] = useState([]);
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState('all');
@@ -69,19 +70,15 @@ const LostAndFound = () => {
   });
 
   const fetchData = useCallback(async () => {
-    try {
-      const [itemsRes, roomsRes] = await Promise.all([
-        lostItemAPI.getItems(),
-        roomAPI.getRooms()
-      ]);
-      setItems(itemsRes.data);
-      setRooms(roomsRes.data);
-    } catch (err) {
-      console.error('Fetch lost items error:', err);
-      toast.error('Failed to load lost & found items');
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    setLoadErrors([]);
+    const [itemsResult, roomsResult] = await Promise.allSettled([lostItemAPI.getItems(), roomAPI.getRooms()]);
+    const errors = [];
+    if (itemsResult.status === 'fulfilled') setItems(Array.isArray(itemsResult.value.data) ? itemsResult.value.data : []); else errors.push('lost item registry');
+    if (roomsResult.status === 'fulfilled') setRooms(Array.isArray(roomsResult.value.data) ? roomsResult.value.data : []); else errors.push('room list');
+    setLoadErrors(errors);
+    if (errors.length) toast.error(`Could not load ${errors.join(' and ')}.`);
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -191,6 +188,10 @@ const LostAndFound = () => {
           <FaPlus /> Report Found Item
         </button>
       </PageHeader>
+
+      {loadErrors.length > 0 && <div className="ops-data-warning" role="alert">
+        Could not load {loadErrors.join(' and ')}. <button type="button" className="btn btn-ghost btn-sm" onClick={fetchData}>Retry</button>
+      </div>}
 
       {/* KPI Stats */}
       <div className="stats-grid" style={{ marginBottom: '1.5rem' }}>

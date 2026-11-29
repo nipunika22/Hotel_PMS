@@ -16,7 +16,7 @@ import {
   FaArrowRight,
   FaCheckCircle,
   FaSyncAlt,
-  FaHotel
+  FaBoxOpen
 } from 'react-icons/fa';
 import { reservationAPI, roomAPI } from '../services/api';
 import { toast } from 'react-toastify';
@@ -32,6 +32,8 @@ const Dashboard = () => {
   const [recentReservations, setRecentReservations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [roomFilter, setRoomFilter] = useState('all');
+  const [dataErrors, setDataErrors] = useState([]);
+  const [lastUpdated, setLastUpdated] = useState(null);
 
   const role = (user?.role || '').toLowerCase().trim();
 
@@ -77,24 +79,27 @@ const Dashboard = () => {
   }
 
   const fetchDashboardData = async () => {
-    try {
-      setLoading(true);
-      const [dashboardRes, roomsRes, allRoomsRes, resRes] = await Promise.all([
-        reservationAPI.getDashboardStats().catch(() => ({ data: {} })),
-        roomAPI.getRoomStats().catch(() => ({ data: {} })),
-        roomAPI.getRooms().catch(() => ({ data: [] })),
-        reservationAPI.getReservations().catch(() => ({ data: [] }))
-      ]);
-
-      setStats(dashboardRes.data || {});
-      setRoomStats(roomsRes.data || {});
-      setRooms(allRoomsRes.data || []);
-      setRecentReservations(Array.isArray(resRes.data) ? resRes.data.slice(0, 5) : []);
-    } catch (error) {
-      toast.error('Failed to load operations dashboard data');
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    const labels = ['reservation metrics', 'room metrics', 'room inventory', 'recent reservations'];
+    const results = await Promise.allSettled([
+      reservationAPI.getDashboardStats(),
+      roomAPI.getRoomStats(),
+      roomAPI.getRooms(),
+      reservationAPI.getReservations()
+    ]);
+    const errors = results.flatMap((result, index) => result.status === 'rejected' ? [labels[index]] : []);
+    const value = (index, fallback) => results[index].status === 'fulfilled' ? results[index].value.data ?? fallback : fallback;
+    setStats(value(0, {}));
+    setRoomStats(value(1, {}));
+    const roomData = value(2, []);
+    setRooms(Array.isArray(roomData) ? roomData : Array.isArray(roomData?.rooms) ? roomData.rooms : []);
+    const reservationData = value(3, []);
+    const rows = Array.isArray(reservationData) ? reservationData : Array.isArray(reservationData?.reservations) ? reservationData.reservations : [];
+    setRecentReservations(rows.slice(0, 5));
+    setDataErrors(errors);
+    setLastUpdated(new Date());
+    if (errors.length) toast.error(`Dashboard could not load ${errors.join(', ')}.`);
+    setLoading(false);
   };
 
   const getGreeting = () => {
@@ -146,13 +151,14 @@ const Dashboard = () => {
         </div>
 
         <div className="admin-dashboard-heading-actions">
-          <span className="admin-live-pill">
-            <FaCheckCircle size={11} /> Real-Time Live Sync
+          <span className="admin-live-pill" role="status">
+            <FaCheckCircle size={11} /> {lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Live data'}
           </span>
 
           <button 
             type="button" 
             onClick={fetchDashboardData}
+            disabled={loading}
             className="admin-refresh-button"
             title="Refresh dashboard metrics"
           >
@@ -160,6 +166,10 @@ const Dashboard = () => {
           </button>
         </div>
       </header>
+
+      {dataErrors.length > 0 && <div className="pms-dashboard-alert" role="alert">
+        Some dashboard data could not load: {dataErrors.join(', ')}. Use Refresh to try again.
+      </div>}
 
       {/* ----------------------------------------------------
           2. Row 1: Executive Operational KPIs (5 Cards)
@@ -340,9 +350,7 @@ const Dashboard = () => {
           4. Row 3: Quick Operations Actions Grid
           ---------------------------------------------------- */}
       <section className="admin-dashboard-quick-section">
-        <h2 className="admin-section-kicker">
-          Front Office Quick Actions
-        </h2>
+        <h2 className="admin-section-kicker">Front Office</h2>
         <div className="pms-quick-grid">
           <Link to="/reservations/new" className="pms-action-tile">
             <div className="pms-action-tile-icon">
@@ -358,6 +366,27 @@ const Dashboard = () => {
             <span>Register Guest</span>
           </Link>
 
+          <Link to="/guests" className="pms-action-tile">
+            <div className="pms-action-tile-icon"><FaUserCheck /></div>
+            <span>Guest Directory</span>
+          </Link>
+
+          <Link to="/reservations" className="pms-action-tile">
+            <div className="pms-action-tile-icon"><FaCalendarCheck /></div>
+            <span>Reservations</span>
+          </Link>
+
+          <Link to="/expenses" className="pms-action-tile">
+            <div className="pms-action-tile-icon"><FaReceipt /></div>
+            <span>Guest Expenses</span>
+          </Link>
+        </div>
+      </section>
+
+      <section className="admin-dashboard-quick-section">
+        <h2 className="admin-section-kicker">Service Operations</h2>
+        <div className="pms-quick-grid">
+
           <Link to="/housekeeping" className="pms-action-tile">
             <div className="pms-action-tile-icon">
               <FaBroom />
@@ -372,11 +401,14 @@ const Dashboard = () => {
             <span>Maintenance Tickets</span>
           </Link>
 
-          <Link to="/expenses/new" className="pms-action-tile">
-            <div className="pms-action-tile-icon">
-              <FaReceipt />
-            </div>
-            <span>Record Expense</span>
+          <Link to="/lost-and-found" className="pms-action-tile">
+            <div className="pms-action-tile-icon"><FaBoxOpen /></div>
+            <span>Lost &amp; Found</span>
+          </Link>
+
+          <Link to="/rooms" className="pms-action-tile">
+            <div className="pms-action-tile-icon"><FaBed /></div>
+            <span>Room Inventory</span>
           </Link>
 
           <Link to="/invoices" className="pms-action-tile">

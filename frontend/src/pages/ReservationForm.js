@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import DatePicker from 'react-datepicker';
-import { FaSearch } from 'react-icons/fa';
+import { FaArrowLeft, FaBed, FaCalendarAlt, FaClipboardList, FaSearch, FaUser } from 'react-icons/fa';
 import { reservationAPI, guestAPI, roomAPI, travelAgentAPI } from '../services/api';
 import { toast } from 'react-toastify';
 
@@ -13,8 +13,12 @@ const ReservationForm = () => {
 
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [loadingReservation, setLoadingReservation] = useState(isEdit);
+  const [searchingRooms, setSearchingRooms] = useState(false);
+  const [roomSearchComplete, setRoomSearchComplete] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
+  const [searchingGuests, setSearchingGuests] = useState(false);
   const [availableRooms, setAvailableRooms] = useState([]);
   const [travelAgents, setTravelAgents] = useState([]);
 
@@ -53,9 +57,9 @@ const ReservationForm = () => {
   const fetchTravelAgents = async () => {
     try {
       const response = await travelAgentAPI.getActiveAgents();
-      setTravelAgents(response.data);
+      setTravelAgents(Array.isArray(response.data) ? response.data : []);
     } catch (error) {
-      console.error('Failed to load travel agents');
+      toast.error(error.response?.data?.error || 'Failed to load travel agents');
     }
   };
 
@@ -63,67 +67,91 @@ const ReservationForm = () => {
     try {
       const response = await reservationAPI.getReservation(id);
       const data = response.data;
-      setFormData({
-        ...formData,
+      setFormData(prev => ({
+        ...prev,
         ...data,
-        guestId: data.guest._id,
-        roomId: data.room?._id || '',
-        travelAgentId: data.travelAgent?._id || '',
+        guestId: data.guest?._id || data.guest || '',
+        roomId: data.room?._id || data.room || '',
+        travelAgentId: data.travelAgent?._id || data.travelAgent || '',
         checkInDate: new Date(data.checkInDate),
         checkOutDate: new Date(data.checkOutDate)
-      });
-      setSelectedGuest(data.guest);
+      }));
+      setSelectedGuest(data.guest || null);
       setSelectedRoom(data.room);
       setStep(4);
     } catch (error) {
       toast.error('Failed to load reservation');
       navigate('/reservations');
+    } finally {
+      setLoadingReservation(false);
     }
   };
 
   const searchGuests = async () => {
-    if (searchQuery.length < 2) return;
+    if (searchQuery.trim().length < 2) {
+      toast.info('Enter at least two characters to search for a guest.');
+      return;
+    }
+    setSearchingGuests(true);
     try {
-      const response = await guestAPI.searchGuests(searchQuery);
-      setSearchResults(response.data);
+      const response = await guestAPI.searchGuests(searchQuery.trim());
+      setSearchResults(Array.isArray(response.data) ? response.data : []);
+      if (!response.data?.length) toast.info('No guests matched that search. You can register a guest first.');
     } catch (error) {
-      toast.error('Search failed');
+      toast.error(error.response?.data?.error || 'Guest search failed. Please retry.');
+    } finally {
+      setSearchingGuests(false);
     }
   };
 
   const selectGuest = (guest) => {
     setSelectedGuest(guest);
-    setFormData({ ...formData, guestId: guest._id });
+    setFormData(prev => ({ ...prev, guestId: guest._id }));
     setSearchResults([]);
     setSearchQuery('');
   };
 
   const searchAvailableRooms = async () => {
+    if (!(formData.checkInDate instanceof Date) || Number.isNaN(formData.checkInDate.getTime()) ||
+      !(formData.checkOutDate instanceof Date) || Number.isNaN(formData.checkOutDate.getTime()) ||
+      formData.checkOutDate <= formData.checkInDate) {
+      toast.error('Choose a check-out date after the check-in date.');
+      return false;
+    }
+    setSearchingRooms(true);
+    setRoomSearchComplete(false);
     try {
       const response = await roomAPI.getAvailableRooms(
         formData.checkInDate.toISOString(),
         formData.checkOutDate.toISOString(),
         formData.roomType
       );
-      setAvailableRooms(response.data);
+      setAvailableRooms(Array.isArray(response.data) ? response.data : []);
+      setRoomSearchComplete(true);
+      return true;
     } catch (error) {
-      toast.error('Failed to load available rooms');
+      setAvailableRooms([]);
+      toast.error(error.response?.data?.error || 'Could not check room availability. Please retry.');
+      return false;
+    } finally {
+      setSearchingRooms(false);
     }
   };
 
   const selectRoom = (room) => {
     setSelectedRoom(room);
-    setFormData({ 
-      ...formData, 
+    setFormData(prev => ({
+      ...prev,
       roomId: room._id,
       ratePerNight: room.basePrice
-    });
+    }));
   };
 
   const calculateTotal = () => {
-    const nights = Math.ceil((formData.checkOutDate - formData.checkInDate) / (1000 * 60 * 60 * 24));
-    const roomCharges = formData.ratePerNight * nights * formData.numberOfRooms;
-    const total = roomCharges + formData.taxAmount - formData.discountAmount;
+    const dateDiff = (new Date(formData.checkOutDate) - new Date(formData.checkInDate)) / (1000 * 60 * 60 * 24);
+    const nights = Number.isFinite(dateDiff) && dateDiff > 0 ? Math.ceil(dateDiff) : 0;
+    const roomCharges = (Number(formData.ratePerNight) || 0) * nights * (Number(formData.numberOfRooms) || 0);
+    const total = roomCharges + (Number(formData.taxAmount) || 0) - (Number(formData.discountAmount) || 0);
     return { nights, roomCharges, total };
   };
 
@@ -135,25 +163,62 @@ const ReservationForm = () => {
       return;
     }
 
+    if (!(formData.checkInDate instanceof Date) || Number.isNaN(formData.checkInDate.getTime()) ||
+      !(formData.checkOutDate instanceof Date) || Number.isNaN(formData.checkOutDate.getTime()) ||
+      formData.checkOutDate <= formData.checkInDate) {
+      toast.error('Check-out must be after check-in.');
+      setStep(2);
+      return;
+    }
+    const amounts = ['numberOfAdults', 'numberOfChildren', 'numberOfRooms', 'ratePerNight', 'taxAmount', 'discountAmount', 'advancePayment'].map(key => Number(formData[key]));
+    if (amounts.some(value => !Number.isFinite(value)) || Number(formData.numberOfAdults) < 1 || Number(formData.numberOfChildren) < 0 || Number(formData.numberOfRooms) < 1 ||
+      Number(formData.ratePerNight) <= 0 || Number(formData.taxAmount) < 0 || Number(formData.discountAmount) < 0 || Number(formData.advancePayment) < 0) {
+      toast.error('Review guest counts and reservation amounts. They must be valid non-negative values.');
+      return;
+    }
+    if (formData.bookingSource === 'Travel Agent' && !formData.travelAgentId) {
+      toast.error('Select a travel agent for this booking source.');
+      setStep(4);
+      return;
+    }
+
     setLoading(true);
 
     try {
-      const { nights, roomCharges, total } = calculateTotal();
-      
       const data = {
-        ...formData,
+        bookingSource: formData.bookingSource,
+        bookingReference: formData.bookingReference,
         checkInDate: formData.checkInDate.toISOString(),
         checkOutDate: formData.checkOutDate.toISOString(),
-        numberOfNights: nights,
-        roomCharges: roomCharges,
-        totalAmount: total
+        numberOfAdults: Number(formData.numberOfAdults),
+        numberOfChildren: Number(formData.numberOfChildren) || 0,
+        roomType: formData.roomType,
+        numberOfRooms: Number(formData.numberOfRooms),
+        ratePerNight: Number(formData.ratePerNight),
+        taxAmount: Number(formData.taxAmount) || 0,
+        discountAmount: Number(formData.discountAmount) || 0,
+        discountReason: formData.discountReason,
+        mealPlan: formData.mealPlan,
+        specialRequests: formData.specialRequests,
+        purpose: formData.purpose
       };
 
       if (isEdit) {
-        await reservationAPI.updateReservation(id, data);
+        await reservationAPI.updateReservation(id, {
+          ...data,
+          guest: formData.guestId,
+          room: formData.roomId || null,
+          travelAgent: formData.travelAgentId || null
+        });
         toast.success('Reservation updated successfully');
       } else {
-        await reservationAPI.createReservation(data);
+        await reservationAPI.createReservation({
+          ...data,
+          guestId: formData.guestId,
+          roomId: formData.roomId || undefined,
+          travelAgentId: formData.travelAgentId || undefined,
+          advancePayment: Number(formData.advancePayment) || 0
+        });
         toast.success('Reservation created successfully');
       }
       navigate('/reservations');
@@ -166,41 +231,46 @@ const ReservationForm = () => {
 
   const { nights, roomCharges, total } = calculateTotal();
 
-  return (
-    <div>
-      <div className="topbar">
-        <h1 className="topbar-title">{isEdit ? 'Edit Reservation' : 'New Reservation'}</h1>
-      </div>
+  if (loadingReservation) {
+    return <div className="content-wrapper reservation-page"><div className="card" role="status" aria-live="polite">Loading reservation details…</div></div>;
+  }
 
-      <div className="content-wrapper">
+  return (
+    <div className="reservation-page">
+      <header className="reservation-page-header">
+        <div className="reservation-page-heading">
+          <button type="button" className="reservation-back-link" onClick={() => navigate('/reservations')}>
+            <FaArrowLeft aria-hidden="true" /> Back to Reservations
+          </button>
+          <h1>{isEdit ? 'Edit Reservation' : 'Create New Reservation'}</h1>
+          <p>{isEdit ? 'Review and update the guest room reservation.' : 'Create and manage guest room reservations.'}</p>
+        </div>
+      </header>
+
+      <div className="content-wrapper reservation-content">
         {/* Steps Indicator */}
         {!isEdit && (
-          <div className="card" style={{ marginBottom: '1.5rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="reservation-stepper" aria-label="Reservation progress">
+            <ol>
               {[1, 2, 3, 4].map((s) => (
-                <div 
+                <li
                   key={s}
-                  style={{
-                    flex: 1,
-                    textAlign: 'center',
-                    padding: '1rem',
-                    borderBottom: step >= s ? '3px solid #2563eb' : '3px solid #e2e8f0',
-                    color: step >= s ? '#2563eb' : '#64748b',
-                    fontWeight: step === s ? 'bold' : 'normal'
-                  }}
+                  className={step === s ? 'is-current' : step > s ? 'is-complete' : ''}
+                  aria-current={step === s ? 'step' : undefined}
                 >
-                  Step {s}: {['Guest', 'Dates & Room Type', 'Room Selection', 'Details'][s-1]}
-                </div>
+                  <span className="reservation-step-number">0{s}</span>
+                  <span className="reservation-step-label">{['Guest', 'Dates & Room Type', 'Room Selection', 'Details'][s-1]}</span>
+                </li>
               ))}
-            </div>
+            </ol>
           </div>
         )}
 
         <form onSubmit={handleSubmit}>
           {/* Step 1: Select Guest */}
           {step === 1 && (
-            <div className="card">
-              <h3 style={{ marginBottom: '1.5rem' }}>Select Guest</h3>
+            <div className="card reservation-form-card">
+              <div className="reservation-section-heading"><span className="reservation-section-icon"><FaUser /></span><div><h2>Guest Information</h2><p>Choose the guest for this reservation.</p></div></div>
               
               {!selectedGuest ? (
                 <>
@@ -214,8 +284,8 @@ const ReservationForm = () => {
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                       />
-                      <button type="button" onClick={searchGuests} className="btn btn-primary">
-                        <FaSearch />
+                      <button type="button" onClick={searchGuests} className="btn btn-primary" disabled={searchingGuests || searchQuery.trim().length < 2} aria-label="Search guests">
+                        {searchingGuests ? 'Searching…' : <FaSearch />}
                       </button>
                     </div>
                   </div>
@@ -275,7 +345,7 @@ const ReservationForm = () => {
                       type="button"
                       onClick={() => {
                         setSelectedGuest(null);
-                        setFormData({ ...formData, guestId: '' });
+                        setFormData(prev => ({ ...prev, guestId: '' }));
                       }}
                       className="btn btn-outline btn-sm"
                     >
@@ -285,7 +355,7 @@ const ReservationForm = () => {
                 </div>
               )}
 
-              <div style={{ marginTop: '2rem', display: 'flex', gap: '1rem' }}>
+              <div className="reservation-form-actions">
                 <button 
                   type="button" 
                   onClick={() => navigate('/reservations')} 
@@ -307,15 +377,15 @@ const ReservationForm = () => {
 
           {/* Step 2: Dates & Room Type */}
           {step === 2 && (
-            <div className="card">
-              <h3 style={{ marginBottom: '1.5rem' }}>Dates & Room Details</h3>
+            <div className="card reservation-form-card">
+              <div className="reservation-section-heading"><span className="reservation-section-icon"><FaCalendarAlt /></span><div><h2>Reservation Details</h2><p>Set the stay dates, room type and guest counts.</p></div></div>
               
               <div className="form-grid">
                 <div className="form-group">
                   <label className="form-label required">Check-In Date</label>
                   <DatePicker
                     selected={formData.checkInDate}
-                    onChange={(date) => setFormData({ ...formData, checkInDate: date })}
+                    onChange={(date) => { setFormData(prev => ({ ...prev, checkInDate: date, roomId: '' })); setSelectedRoom(null); setAvailableRooms([]); setRoomSearchComplete(false); }}
                     minDate={new Date()}
                     className="form-control"
                     dateFormat="MMM dd, yyyy"
@@ -327,7 +397,7 @@ const ReservationForm = () => {
                   <label className="form-label required">Check-Out Date</label>
                   <DatePicker
                     selected={formData.checkOutDate}
-                    onChange={(date) => setFormData({ ...formData, checkOutDate: date })}
+                    onChange={(date) => { setFormData(prev => ({ ...prev, checkOutDate: date, roomId: '' })); setSelectedRoom(null); setAvailableRooms([]); setRoomSearchComplete(false); }}
                     minDate={formData.checkInDate}
                     className="form-control"
                     dateFormat="MMM dd, yyyy"
@@ -340,7 +410,7 @@ const ReservationForm = () => {
                   <select
                     className="form-control"
                     value={formData.roomType}
-                    onChange={(e) => setFormData({ ...formData, roomType: e.target.value })}
+                    onChange={(e) => { setFormData(prev => ({ ...prev, roomType: e.target.value, roomId: '' })); setSelectedRoom(null); setAvailableRooms([]); setRoomSearchComplete(false); }}
                     required
                   >
                     <option value="Single">Single</option>
@@ -388,19 +458,19 @@ const ReservationForm = () => {
                 </div>
               </div>
 
-              <div style={{ marginTop: '2rem', display: 'flex', gap: '1rem' }}>
+              <div className="reservation-form-actions">
                 <button type="button" onClick={() => setStep(1)} className="btn btn-secondary">
                   Back
                 </button>
                 <button 
                   type="button" 
                   onClick={() => {
-                    searchAvailableRooms();
-                    setStep(3);
+                    searchAvailableRooms().then((loaded) => { if (loaded) setStep(3); });
                   }}
                   className="btn btn-primary"
+                  disabled={searchingRooms}
                 >
-                  Next: Select Room
+                  {searchingRooms ? 'Checking availability…' : 'Check Availability'}
                 </button>
               </div>
             </div>
@@ -408,52 +478,33 @@ const ReservationForm = () => {
 
           {/* Step 3: Room Selection */}
           {step === 3 && (
-            <div className="card">
-              <h3 style={{ marginBottom: '1.5rem' }}>Select Room (Optional)</h3>
+            <div className="card reservation-form-card">
+              <div className="reservation-section-heading"><span className="reservation-section-icon"><FaBed /></span><div><h2>Room Availability</h2><p>Select an available room, or continue without assigning one.</p></div></div>
               
-              {availableRooms.length === 0 ? (
+              {!roomSearchComplete ? (
+                <div className="empty-state"><p>Check availability for the selected dates to view matching rooms.</p></div>
+              ) : availableRooms.length === 0 ? (
                 <div className="empty-state">
                   <p>No rooms available for selected dates</p>
-                  <p>You can skip this step and assign a room later</p>
+                  <p>You can continue without assigning a room and assign one later.</p>
                 </div>
               ) : (
-                <div className="table-container">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Room Number</th>
-                        <th>Type</th>
-                        <th>Floor</th>
-                        <th>Price/Night</th>
-                        <th>Capacity</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {availableRooms.map((room) => (
-                        <tr key={room._id} style={{ background: selectedRoom?._id === room._id ? '#eff6ff' : 'white' }}>
-                          <td><strong>{room.roomNumber}</strong></td>
-                          <td>{room.roomType}</td>
-                          <td>{room.floor}</td>
-                          <td>Rs. {room.basePrice.toLocaleString()}</td>
-                          <td>{room.capacity.maxOccupancy}</td>
-                          <td>
-                            <button 
-                              type="button"
-                              onClick={() => selectRoom(room)}
-                              className="btn btn-sm btn-primary"
-                            >
-                              {selectedRoom?._id === room._id ? 'Selected' : 'Select'}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="reservation-room-grid">
+                  {availableRooms.map((room) => {
+                    const isSelected = selectedRoom?._id === room._id;
+                    return (
+                      <article key={room._id} className={`reservation-room-option${isSelected ? ' is-selected' : ''}`}>
+                        <div className="reservation-room-option-top"><span className="reservation-room-number">Room {room.roomNumber}</span>{isSelected && <span className="reservation-selected-label">Selected</span>}</div>
+                        <p>{room.roomType}{room.floor ? ` · Floor ${room.floor}` : ''}</p>
+                        <div className="reservation-room-meta"><span>Capacity <strong>{room.capacity.maxOccupancy}</strong></span><strong className="reservation-room-price">LKR {Number(room.basePrice || 0).toLocaleString()} <small>/ night</small></strong></div>
+                        <button type="button" onClick={() => selectRoom(room)} className={isSelected ? 'btn btn-outline reservation-room-action' : 'btn btn-primary reservation-room-action'}>{isSelected ? 'Selected' : 'Select room'}</button>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
 
-              <div style={{ marginTop: '2rem', display: 'flex', gap: '1rem' }}>
+              <div className="reservation-form-actions">
                 <button type="button" onClick={() => setStep(2)} className="btn btn-secondary">
                   Back
                 </button>
@@ -466,8 +517,8 @@ const ReservationForm = () => {
 
           {/* Step 4: Final Details */}
           {step === 4 && (
-            <div className="card">
-              <h3 style={{ marginBottom: '1.5rem' }}>Booking Details</h3>
+            <div className="card reservation-form-card">
+              <div className="reservation-section-heading"><span className="reservation-section-icon"><FaClipboardList /></span><div><h2>Booking Details</h2><p>Complete the reservation information and review the estimated total.</p></div></div>
               
               <div className="form-grid">
                 <div className="form-group">
@@ -486,6 +537,7 @@ const ReservationForm = () => {
                     <option value="Hotel Website">Hotel Website</option>
                     <option value="Phone">Phone</option>
                     <option value="Email">Email</option>
+                    <option value="Other">Other</option>
                   </select>
                 </div>
 
@@ -526,7 +578,7 @@ const ReservationForm = () => {
                     className="form-control"
                     value={formData.ratePerNight}
                     onChange={(e) => setFormData({ ...formData, ratePerNight: parseFloat(e.target.value) })}
-                    min="0"
+                    min="0.01"
                     required
                   />
                 </div>
@@ -565,16 +617,10 @@ const ReservationForm = () => {
                   </div>
                 )}
 
-                <div className="form-group">
+                {!isEdit && <div className="form-group">
                   <label className="form-label">Advance Payment</label>
-                  <input
-                    type="number"
-                    className="form-control"
-                    value={formData.advancePayment}
-                    onChange={(e) => setFormData({ ...formData, advancePayment: parseFloat(e.target.value) || 0 })}
-                    min="0"
-                  />
-                </div>
+                  <input type="number" className="form-control" value={formData.advancePayment} onChange={(e) => setFormData(prev => ({ ...prev, advancePayment: parseFloat(e.target.value) || 0 }))} min="0" step="0.01" />
+                </div>}
 
                 <div className="form-group">
                   <label className="form-label">Meal Plan</label>
@@ -619,47 +665,47 @@ const ReservationForm = () => {
               </div>
 
               {/* Pricing Summary */}
-              <div style={{ marginTop: '2rem', padding: '1.5rem', background: '#f8fafc', borderRadius: '8px' }}>
-                <h4 style={{ marginBottom: '1rem' }}>Pricing Summary</h4>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+              <div className="reservation-price-summary">
+                <h3>Pricing Summary</h3>
+                <div className="reservation-price-row">
                   <span>Number of Nights:</span>
                   <strong>{nights}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <div className="reservation-price-row">
                   <span>Rate per Night:</span>
-                  <strong>Rs. {formData.ratePerNight.toLocaleString()}</strong>
+                  <strong>LKR {Number(formData.ratePerNight || 0).toLocaleString()}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <div className="reservation-price-row">
                   <span>Number of Rooms:</span>
                   <strong>{formData.numberOfRooms}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <div className="reservation-price-row">
                   <span>Room Charges:</span>
-                  <strong>Rs. {roomCharges.toLocaleString()}</strong>
+                  <strong>LKR {roomCharges.toLocaleString()}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <div className="reservation-price-row">
                   <span>Tax:</span>
-                  <strong>Rs. {formData.taxAmount.toLocaleString()}</strong>
+                  <strong>LKR {Number(formData.taxAmount || 0).toLocaleString()}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <div className="reservation-price-row">
                   <span>Discount:</span>
-                  <strong>- Rs. {formData.discountAmount.toLocaleString()}</strong>
+                  <strong>- LKR {Number(formData.discountAmount || 0).toLocaleString()}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', paddingTop: '0.5rem', borderTop: '2px solid #e2e8f0' }}>
+                <div className="reservation-price-row reservation-price-total">
                   <span><strong>Total Amount:</strong></span>
-                  <strong style={{ fontSize: '1.25rem', color: '#2563eb' }}>Rs. {total.toLocaleString()}</strong>
+                  <strong>LKR {total.toLocaleString()}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div className="reservation-price-row">
                   <span>Advance Paid:</span>
-                  <strong>Rs. {formData.advancePayment.toLocaleString()}</strong>
+                  <strong>LKR {Number(formData.advancePayment || 0).toLocaleString()}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.5rem', borderTop: '1px solid #e2e8f0', marginTop: '0.5rem' }}>
+                <div className="reservation-price-row reservation-price-balance">
                   <span><strong>Balance Due:</strong></span>
-                  <strong style={{ color: '#f59e0b' }}>Rs. {(total - formData.advancePayment).toLocaleString()}</strong>
+                  <strong>LKR {(total - Number(formData.advancePayment || 0)).toLocaleString()}</strong>
                 </div>
               </div>
 
-              <div style={{ marginTop: '2rem', display: 'flex', gap: '1rem' }}>
+              <div className="reservation-form-actions reservation-form-actions-final">
                 {!isEdit && (
                   <button type="button" onClick={() => setStep(3)} className="btn btn-secondary">
                     Back

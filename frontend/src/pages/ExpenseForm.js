@@ -1,9 +1,12 @@
 // frontend/src/pages/ExpenseForm.js
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { FaArrowLeft, FaCreditCard, FaReceipt, FaUser } from 'react-icons/fa';
 import DatePicker from 'react-datepicker';
 import { guestExpenseAPI, reservationAPI } from '../services/api';
 import { toast } from 'react-toastify';
+
+const formatLkr = (value) => `LKR ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const ExpenseForm = () => {
   const navigate = useNavigate();
@@ -24,8 +27,11 @@ const ExpenseForm = () => {
   });
 
   const [loading, setLoading] = useState(false);
+  const [loadingExpense, setLoadingExpense] = useState(isEdit);
   const [reservations, setReservations] = useState([]);
   const [selectedReservation, setSelectedReservation] = useState(null);
+  const [loadingReservations, setLoadingReservations] = useState(true);
+  const [reservationError, setReservationError] = useState('');
 
   useEffect(() => {
     fetchActiveReservations();
@@ -35,11 +41,17 @@ const ExpenseForm = () => {
   }, [id]);
 
   const fetchActiveReservations = async () => {
+    setLoadingReservations(true);
+    setReservationError('');
     try {
       const response = await reservationAPI.getReservationsByStatus('Checked-In');
-      setReservations(response.data);
+      setReservations(Array.isArray(response.data) ? response.data : []);
     } catch (error) {
-      toast.error('Failed to load active reservations');
+      const message = error.response?.data?.error || 'Failed to load active reservations';
+      setReservationError(message);
+      toast.error(message);
+    } finally {
+      setLoadingReservations(false);
     }
   };
 
@@ -47,16 +59,19 @@ const ExpenseForm = () => {
     try {
       const response = await guestExpenseAPI.getExpense(id);
       const data = response.data;
+      const reservation = data.reservation || {};
       setFormData({
         ...data,
-        reservationId: data.reservation._id,
-        guestId: data.guest._id,
+        reservationId: reservation._id || data.reservation || '',
+        guestId: data.guest?._id || data.guest || reservation.guest?._id || reservation.guest || '',
         expenseDate: new Date(data.expenseDate)
       });
-      setSelectedReservation(data.reservation);
+      setSelectedReservation({ ...reservation, guest: data.guest || reservation.guest });
     } catch (error) {
       toast.error('Failed to load expense');
       navigate('/expenses');
+    } finally {
+      setLoadingExpense(false);
     }
   };
 
@@ -64,11 +79,11 @@ const ExpenseForm = () => {
     const resId = e.target.value;
     const reservation = reservations.find(r => r._id === resId);
     setSelectedReservation(reservation);
-    setFormData({
-      ...formData,
+    setFormData(prev => ({
+      ...prev,
       reservationId: resId,
-      guestId: reservation?.guest?._id || ''
-    });
+      guestId: reservation?.guest?._id || reservation?.guest || ''
+    }));
   };
 
   const handleChange = (e) => {
@@ -80,8 +95,11 @@ const ExpenseForm = () => {
   };
 
   const calculateTotals = () => {
-    const amount = formData.quantity * formData.unitPrice;
-    const taxAmount = (amount * formData.taxPercentage) / 100;
+    const quantity = Number(formData.quantity) || 0;
+    const unitPrice = Number(formData.unitPrice) || 0;
+    const taxPercentage = Number(formData.taxPercentage) || 0;
+    const amount = quantity * unitPrice;
+    const taxAmount = (amount * taxPercentage) / 100;
     const totalAmount = amount + taxAmount;
     return { amount, taxAmount, totalAmount };
   };
@@ -93,13 +111,35 @@ const ExpenseForm = () => {
       toast.error('Please select a reservation');
       return;
     }
+    if (!selectedReservation && !isEdit) {
+      toast.error('Select an active checked-in reservation first.');
+      return;
+    }
+    if (!formData.description.trim() || Number(formData.quantity) < 1 || !Number.isFinite(Number(formData.quantity)) ||
+      Number(formData.unitPrice) <= 0 || !Number.isFinite(Number(formData.unitPrice)) ||
+      Number(formData.taxPercentage) < 0 || Number(formData.taxPercentage) > 100 || !Number.isFinite(Number(formData.taxPercentage))) {
+      toast.error('Enter a description, a quantity of at least one, a positive unit price, and tax from 0 to 100%.');
+      return;
+    }
+    if (!(formData.expenseDate instanceof Date) || Number.isNaN(formData.expenseDate.getTime())) {
+      toast.error('Choose a valid expense date.');
+      return;
+    }
 
     setLoading(true);
 
     try {
       const dataToSend = {
-        ...formData,
-        expenseDate: formData.expenseDate.toISOString()
+        reservationId: formData.reservationId,
+        guestId: formData.guestId,
+        expenseDate: formData.expenseDate.toISOString(),
+        category: formData.category,
+        description: formData.description.trim(),
+        quantity: Number(formData.quantity),
+        unitPrice: Number(formData.unitPrice),
+        taxPercentage: Number(formData.taxPercentage),
+        paymentStatus: formData.paymentStatus,
+        notes: formData.notes
       };
 
       if (isEdit) {
@@ -119,24 +159,32 @@ const ExpenseForm = () => {
 
   const { amount, taxAmount, totalAmount } = calculateTotals();
 
-  return (
-    <div>
-      <div className="topbar">
-        <h1 className="topbar-title">{isEdit ? 'Edit Expense' : 'Add Guest Expense'}</h1>
-      </div>
+  if (loadingExpense) {
+    return <div className="content-wrapper guest-expense-form-page"><div className="card" role="status" aria-live="polite">Loading expense details…</div></div>;
+  }
 
-      <div className="content-wrapper">
-        <div className="card">
+  return (
+    <div className="guest-expense-form-page">
+      <header className="guest-expense-form-header">
+        <div className="guest-expense-form-heading">
+          <button type="button" className="guest-expense-back-link" onClick={() => navigate('/expenses')}><FaArrowLeft aria-hidden="true" /> Back to Guest Expenses</button>
+          <div className="guest-expense-form-title-row"><span><FaReceipt aria-hidden="true" /></span><div><h1>{isEdit ? 'Edit Guest Expense' : 'Add Guest Expense'}</h1><p>Record additional charges for an active guest stay.</p></div></div>
+        </div>
+      </header>
+
+      <div className="content-wrapper guest-expense-form-content">
+        <div className="card guest-expense-form-card">
           <form onSubmit={handleSubmit}>
-            <h3 style={{ marginBottom: '1.5rem' }}>Expense Details</h3>
+            <div className="guest-expense-form-section-heading"><span><FaUser aria-hidden="true" /></span><div><h2>Guest &amp; Reservation</h2><p>Select the checked-in stay to attach this charge to.</p></div></div>
 
             {!isEdit && (
               <div className="form-group">
-                <label className="form-label required">Select Checked-In Guest</label>
+                <label className="form-label required">Select Checked-In Reservation</label>
                 <select
                   className="form-control"
                   value={formData.reservationId}
                   onChange={handleReservationChange}
+                  disabled={loadingReservations}
                   required
                 >
                   <option value="">-- Select Reservation --</option>
@@ -146,17 +194,15 @@ const ExpenseForm = () => {
                     </option>
                   ))}
                 </select>
-                {reservations.length === 0 && (
-                  <div className="form-help" style={{ color: '#f59e0b' }}>
-                    No checked-in guests found. Please check in a guest first.
-                  </div>
-                )}
+                {loadingReservations && <div className="form-help" role="status">Loading checked-in stays…</div>}
+                {!loadingReservations && reservationError && <div className="form-help" role="alert" style={{ color: 'var(--color-danger, #b91c1c)' }}>{reservationError} <button type="button" className="btn btn-ghost btn-sm" onClick={fetchActiveReservations}>Retry</button></div>}
+                {!loadingReservations && !reservationError && reservations.length === 0 && <div className="form-help" style={{ color: '#8a6425' }}>No checked-in stays are available. Check a guest in before recording a new expense.</div>}
               </div>
             )}
 
             {selectedReservation && (
-              <div style={{ padding: '1rem', background: '#f8fafc', borderRadius: '8px', marginBottom: '1.5rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+              <div className="guest-expense-reservation-summary">
+                <div>
                   <div>
                     <strong>Guest:</strong> {selectedReservation.guest?.firstName} {selectedReservation.guest?.lastName}
                   </div>
@@ -170,7 +216,8 @@ const ExpenseForm = () => {
               </div>
             )}
 
-            <div className="form-grid">
+            <div className="guest-expense-form-section-heading"><span><FaReceipt aria-hidden="true" /></span><div><h2>Expense Details</h2><p>Describe the charge and enter the quantity and price.</p></div></div>
+            <div className="form-grid guest-expense-form-grid">
               <div className="form-group">
                 <label className="form-label required">Expense Date</label>
                 <DatePicker
@@ -179,6 +226,7 @@ const ExpenseForm = () => {
                   className="form-control"
                   dateFormat="MMM dd, yyyy"
                   maxDate={new Date()}
+                  placeholderText="Select expense date"
                   required
                 />
               </div>
@@ -233,20 +281,22 @@ const ExpenseForm = () => {
                   value={formData.quantity}
                   onChange={handleChange}
                   min="1"
+                  step="1"
                   required
                 />
               </div>
 
               <div className="form-group">
-                <label className="form-label required">Unit Price</label>
+                  <label className="form-label required">Unit Price (LKR)</label>
                 <input
                   type="number"
                   name="unitPrice"
                   className="form-control"
                   value={formData.unitPrice}
                   onChange={handleChange}
-                  min="0"
+                  min="0.01"
                   step="0.01"
+                  placeholder="0.00"
                   required
                 />
               </div>
@@ -265,53 +315,40 @@ const ExpenseForm = () => {
                 />
               </div>
 
+            </div>
+
+            <div className="guest-expense-form-section-heading guest-expense-billing-heading"><span><FaCreditCard aria-hidden="true" /></span><div><h2>Billing Information</h2><p>Choose the current payment status and add any notes.</p></div></div>
+            <div className="form-grid guest-expense-form-grid">
               <div className="form-group">
                 <label className="form-label">Payment Status</label>
-                <select
-                  name="paymentStatus"
-                  className="form-control"
-                  value={formData.paymentStatus}
-                  onChange={handleChange}
-                >
-                  <option value="Pending">Pending</option>
-                  <option value="Paid">Paid</option>
-                  <option value="Added to Bill">Added to Bill</option>
+                <select name="paymentStatus" className="form-control" value={formData.paymentStatus} onChange={handleChange}>
+                  <option value="Pending">Pending</option><option value="Paid">Paid</option><option value="Added to Bill">Added to Bill</option>
                 </select>
               </div>
-
               <div className="form-group full-width">
                 <label className="form-label">Notes</label>
-                <textarea
-                  name="notes"
-                  className="form-control"
-                  value={formData.notes}
-                  onChange={handleChange}
-                  rows="2"
-                  placeholder="Any additional notes"
-                />
+                <textarea name="notes" className="form-control" value={formData.notes} onChange={handleChange} rows="3" placeholder="Any additional notes" />
               </div>
             </div>
 
             {/* Calculation Summary */}
-            <div style={{ marginTop: '2rem', padding: '1.5rem', background: '#f8fafc', borderRadius: '8px' }}>
-              <h4 style={{ marginBottom: '1rem' }}>Calculation</h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Quantity × Unit Price:</span>
-                  <span>{formData.quantity} × ₹{formData.unitPrice.toLocaleString()} = <strong>₹{amount.toLocaleString()}</strong></span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <div className="guest-expense-calculation">
+              <h2>Charge Summary</h2>
+              <div className="guest-expense-calculation-row">
+                  <span>Quantity × Unit Price</span>
+                  <span>{formData.quantity} × {formatLkr(formData.unitPrice)} = <strong>{formatLkr(amount)}</strong></span>
+              </div>
+              <div className="guest-expense-calculation-row">
                   <span>Tax ({formData.taxPercentage}%):</span>
-                  <strong>₹{taxAmount.toLocaleString()}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.5rem', borderTop: '2px solid #e2e8f0' }}>
+                  <strong>{formatLkr(taxAmount)}</strong>
+              </div>
+              <div className="guest-expense-calculation-row guest-expense-calculation-total">
                   <span><strong>Total Amount:</strong></span>
-                  <strong style={{ fontSize: '1.25rem', color: '#2563eb' }}>₹{totalAmount.toLocaleString()}</strong>
-                </div>
+                  <strong>{formatLkr(totalAmount)}</strong>
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>
+            <div className="guest-expense-form-actions">
               <button type="submit" className="btn btn-primary" disabled={loading}>
                 {loading ? 'Saving...' : (isEdit ? 'Update Expense' : 'Add Expense')}
               </button>

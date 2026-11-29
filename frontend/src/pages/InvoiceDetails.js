@@ -1,10 +1,13 @@
 // frontend/src/pages/InvoiceDetails.js
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { FaArrowLeft, FaPrint, FaMoneyBillWave, FaTimes } from 'react-icons/fa';
+import { FaArrowLeft, FaPrint, FaMoneyBillWave, FaTimes, FaFileInvoiceDollar } from 'react-icons/fa';
 import { invoiceAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import { format } from 'date-fns';
+import './Invoices.css';
+
+const formatLkr = (value) => `LKR ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const InvoiceDetails = () => {
   const { id } = useParams();
@@ -98,6 +101,9 @@ const InvoiceDetails = () => {
 
   const getStatusBadge = (status) => {
     const classes = {
+      'Draft': 'badge-secondary',
+      'Issued': 'badge-info',
+      'Cancelled': 'badge-secondary',
       'Unpaid': 'badge-danger',
       'Partial': 'badge-warning',
       'Paid': 'badge-success',
@@ -117,8 +123,8 @@ const InvoiceDetails = () => {
   const balanceDue = Math.max(0, Number(invoice.totalAmount || 0) - Number(invoice.totalPaid ?? invoice.advancePaid ?? 0));
 
   return (
-    <div>
-      <div className="topbar no-print">
+    <div className="invoice-details-page">
+      <div className="topbar invoice-detail-toolbar no-print">
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <button onClick={() => navigate('/invoices')} className="btn btn-outline">
             <FaArrowLeft /> Back
@@ -137,11 +143,11 @@ const InvoiceDetails = () => {
         </div>
       </div>
 
-      <div className="content-wrapper">
+      <div className="content-wrapper invoice-details-content">
         {/* Balance payment modal */}
         {showPaymentForm && (
           <div
-            className="no-print"
+            className="no-print invoice-payment-overlay"
             role="presentation"
             onClick={(event) => {
               if (event.target === event.currentTarget) closePaymentForm();
@@ -157,7 +163,7 @@ const InvoiceDetails = () => {
               padding: '1rem'
             }}
           >
-            <div className="card" role="dialog" aria-modal="true" aria-labelledby="balance-payment-title" style={{ width: '100%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div className="card invoice-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="balance-payment-title">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
                 <h3 id="balance-payment-title" style={{ margin: 0 }}>Record Balance Payment</h3>
                 <button type="button" className="btn btn-outline" onClick={closePaymentForm} disabled={submittingPayment} aria-label="Close payment dialog">
@@ -165,13 +171,13 @@ const InvoiceDetails = () => {
                 </button>
               </div>
               <form onSubmit={handlePayment}>
-                <div style={{ marginBottom: '1rem', padding: '0.85rem 1rem', background: '#f8fafc', borderRadius: '0.5rem', display: 'flex', justifyContent: 'space-between' }}>
+                <div className="invoice-payment-balance">
                   <strong>Current Outstanding Balance</strong>
-                  <strong>LKR {balanceDue.toLocaleString()}</strong>
+                  <strong>{formatLkr(balanceDue)}</strong>
                 </div>
               <div className="form-grid">
                 <div className="form-group">
-                  <label className="form-label required">Amount</label>
+                  <label className="form-label required">Amount (LKR)</label>
                   <input
                     type="number"
                     className="form-control"
@@ -182,7 +188,7 @@ const InvoiceDetails = () => {
                     step="0.01"
                     required
                   />
-                  <div className="form-help">Maximum: LKR {balanceDue.toLocaleString()}</div>
+                  <div className="form-help">Maximum: {formatLkr(balanceDue)}</div>
                   <button
                     type="button"
                     className="btn btn-outline"
@@ -230,7 +236,7 @@ const InvoiceDetails = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+              <div className="invoice-payment-actions">
                 <button type="submit" className="btn btn-success" disabled={submittingPayment}>
                   {submittingPayment ? 'Recording...' : 'Confirm Payment'}
                 </button>
@@ -244,30 +250,29 @@ const InvoiceDetails = () => {
         )}
 
         {/* Invoice */}
-        <div className="card" id="invoice-content">
+        <div className="card invoice-print-card" id="invoice-content">
           {/* Header */}
-          <div style={{ borderBottom: '2px solid #e2e8f0', paddingBottom: '1.5rem', marginBottom: '2rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
-              <div>
-                <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🏨 HotelPMS</h1>
-                <div style={{ color: '#64748b' }}>Hotel Management System</div>
+          <div className="invoice-document-header">
+            <div className="invoice-document-header-row">
+              <div className="invoice-hotel-brand">
+                <span className="invoice-brand-mark"><FaFileInvoiceDollar aria-hidden="true" /></span>
+                <div><h1>HotelPMS</h1><div>Hotel Management System</div></div>
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <h2 style={{ fontSize: '1.75rem', marginBottom: '0.5rem' }}>INVOICE</h2>
+              <div className="invoice-document-meta">
+                <h2>INVOICE</h2>
                 <div><strong>Invoice #:</strong> {invoice.invoiceNumber}</div>
-                <div><strong>Date:</strong> {format(new Date(invoice.invoiceDate), 'MMM dd, yyyy')}</div>
-                <div style={{ marginTop: '0.5rem' }}>
-                  {getStatusBadge(invoice.paymentStatus)}
-                </div>
+                <div><strong>Invoice Date:</strong> {format(new Date(invoice.invoiceDate), 'MMM dd, yyyy')}</div>
+                <div className="invoice-status-pair"><span>Invoice Status</span>{getStatusBadge(invoice.status || 'Issued')}</div>
+                <div className="invoice-status-pair"><span>Payment Status</span>{getStatusBadge(invoice.paymentStatus)}</div>
               </div>
             </div>
           </div>
 
           {/* Guest & Reservation Info */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', marginBottom: '2rem' }}>
-            <div>
-              <h3 style={{ marginBottom: '1rem', fontSize: '1.125rem' }}>Bill To:</h3>
-              <div style={{ lineHeight: '1.8' }}>
+          <div className="invoice-parties-grid">
+            <div className="invoice-party-card">
+              <h3>Bill To</h3>
+              <div>
                 <strong>{invoice.guest?.firstName} {invoice.guest?.lastName}</strong><br />
                 {invoice.billingAddress?.name && invoice.billingAddress.name !== `${invoice.guest?.firstName} ${invoice.guest?.lastName}` && (
                   <>{invoice.billingAddress.name}<br /></>
@@ -283,9 +288,9 @@ const InvoiceDetails = () => {
               </div>
             </div>
 
-            <div>
-              <h3 style={{ marginBottom: '1rem', fontSize: '1.125rem' }}>Reservation Details:</h3>
-              <div style={{ lineHeight: '1.8' }}>
+            <div className="invoice-party-card">
+              <h3>Reservation Details</h3>
+              <div>
                 <strong>Reservation #:</strong> {invoice.reservation?.reservationNumber}<br />
                 <strong>Check-In:</strong> {format(new Date(invoice.checkInDate), 'MMM dd, yyyy')}<br />
                 <strong>Check-Out:</strong> {format(new Date(invoice.checkOutDate), 'MMM dd, yyyy')}<br />
@@ -300,10 +305,10 @@ const InvoiceDetails = () => {
           </div>
 
           {/* Room Charges */}
-          <div style={{ marginBottom: '2rem' }}>
-            <h3 style={{ marginBottom: '1rem', fontSize: '1.125rem' }}>Room Charges</h3>
+          <div className="invoice-detail-section">
+            <h3>Room Charges</h3>
             <div className="table-container">
-              <table className="table">
+              <table className="table invoice-breakdown-table">
                 <thead>
                   <tr>
                     <th>Description</th>
@@ -316,8 +321,8 @@ const InvoiceDetails = () => {
                   <tr>
                     <td>Room Accommodation</td>
                     <td style={{ textAlign: 'right' }}>{invoice.numberOfNights}</td>
-                    <td style={{ textAlign: 'right' }}>LKR {(invoice.roomCharges / invoice.numberOfNights).toLocaleString()}</td>
-                    <td style={{ textAlign: 'right' }}><strong>LKR {invoice.roomCharges.toLocaleString()}</strong></td>
+                    <td className="invoice-money">{formatLkr(invoice.roomCharges / invoice.numberOfNights)}</td>
+                    <td className="invoice-money"><strong>{formatLkr(invoice.roomCharges)}</strong></td>
                   </tr>
                 </tbody>
               </table>
@@ -326,16 +331,18 @@ const InvoiceDetails = () => {
 
           {/* Extra Expenses */}
           {invoice.extraExpenses && invoice.extraExpenses.length > 0 && (
-            <div style={{ marginBottom: '2rem' }}>
-              <h3 style={{ marginBottom: '1rem', fontSize: '1.125rem' }}>Additional Charges</h3>
+            <div className="invoice-detail-section">
+              <h3>Additional Charges</h3>
               <div className="table-container">
-                <table className="table">
+                <table className="table invoice-breakdown-table">
                   <thead>
                     <tr>
                       <th>Date</th>
                       <th>Category</th>
                       <th>Description</th>
-                      <th style={{ textAlign: 'right' }}>Amount</th>
+                      <th className="invoice-money">Quantity</th>
+                      <th className="invoice-money">Unit Price</th>
+                      <th className="invoice-money">Amount</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -344,14 +351,16 @@ const InvoiceDetails = () => {
                         <td>{format(new Date(expense.date), 'MMM dd')}</td>
                         <td>{expense.category}</td>
                         <td>{expense.description}</td>
-                        <td style={{ textAlign: 'right' }}>LKR {expense.amount.toLocaleString()}</td>
+                        <td className="invoice-money">{expense.quantity ?? '—'}</td>
+                        <td className="invoice-money">{expense.unitPrice != null ? formatLkr(expense.unitPrice) : '—'}</td>
+                        <td className="invoice-money">{formatLkr(expense.amount)}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
                     <tr style={{ fontWeight: 'bold' }}>
-                      <td colSpan="3" style={{ textAlign: 'right' }}>Total Extra Charges:</td>
-                      <td style={{ textAlign: 'right' }}>LKR {invoice.totalExtraExpenses.toLocaleString()}</td>
+                      <td colSpan="5" className="invoice-money">Total Extra Charges:</td>
+                      <td className="invoice-money">{formatLkr(invoice.totalExtraExpenses)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -360,66 +369,64 @@ const InvoiceDetails = () => {
           )}
 
           {/* Totals */}
-          <div style={{ marginTop: '2rem', paddingTop: '2rem', borderTop: '2px solid #e2e8f0' }}>
-            <div style={{ maxWidth: '400px', marginLeft: 'auto' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+          <div className="invoice-totals-section">
+            <div className="invoice-totals">
+              <div className="invoice-total-row">
                 <span>Subtotal:</span>
-                <span>LKR {invoice.subtotal.toLocaleString()}</span>
+                <span>{formatLkr(invoice.subtotal)}</span>
               </div>
 
               {invoice.taxAmount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                <div className="invoice-total-row">
                   <span>Tax ({invoice.taxPercentage}%):</span>
-                  <span>LKR {invoice.taxAmount.toLocaleString()}</span>
+                  <span>{formatLkr(invoice.taxAmount)}</span>
                 </div>
               )}
 
               {invoice.discountAmount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem', color: '#10b981' }}>
+                <div className="invoice-total-row is-discount">
                   <span>Discount {invoice.discountReason && `(${invoice.discountReason})`}:</span>
-                  <span>- LKR {invoice.discountAmount.toLocaleString()}</span>
+                  <span>- {formatLkr(invoice.discountAmount)}</span>
                 </div>
               )}
 
               {invoice.commissionAmount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem', fontSize: '0.875rem', color: '#64748b' }}>
+                <div className="invoice-total-row is-muted">
                   <span>Agent Commission:</span>
-                  <span>LKR {invoice.commissionAmount.toLocaleString()}</span>
+                  <span>{formatLkr(invoice.commissionAmount)}</span>
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem', paddingTop: '0.75rem', borderTop: '2px solid #e2e8f0', fontSize: '1.25rem', fontWeight: 'bold' }}>
+              <div className="invoice-total-row grand-total">
                 <span>Total Amount:</span>
-                <span style={{ color: '#2563eb' }}>LKR {invoice.totalAmount.toLocaleString()}</span>
+                <span>{formatLkr(invoice.totalAmount)}</span>
               </div>
 
               {invoice.advancePaid > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                <div className="invoice-total-row is-paid">
                   <span>Advance Paid:</span>
-                  <span style={{ color: '#10b981' }}>LKR {invoice.advancePaid.toLocaleString()}</span>
+                  <span>{formatLkr(invoice.advancePaid)}</span>
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+              <div className="invoice-total-row is-paid">
                 <span>Total Paid:</span>
-                <span style={{ color: '#10b981' }}>LKR {invoice.totalPaid.toLocaleString()}</span>
+                <span>{formatLkr(invoice.totalPaid ?? invoice.advancePaid)}</span>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '2px solid #e2e8f0', fontSize: '1.25rem', fontWeight: 'bold' }}>
+              <div className={`invoice-total-row balance-due${balanceDue > 0 ? ' has-balance' : ''}`}>
                 <span>Balance Due:</span>
-                <span style={{ color: invoice.balanceDue > 0 ? '#f59e0b' : '#10b981' }}>
-                  LKR {balanceDue.toLocaleString()}
-                </span>
+                <span>{formatLkr(balanceDue)}</span>
               </div>
             </div>
           </div>
 
           {/* Payment History */}
           {invoice.payments && invoice.payments.length > 0 && (
-            <div style={{ marginTop: '2rem', paddingTop: '2rem', borderTop: '2px solid #e2e8f0' }}>
-              <h3 style={{ marginBottom: '1rem', fontSize: '1.125rem' }}>Payment History</h3>
+            <div className="invoice-detail-section invoice-payment-history">
+              <h3>Payment History</h3>
               <div className="table-container">
-                <table className="table">
+                <table className="table invoice-breakdown-table">
                   <thead>
                     <tr>
                       <th>Date</th>
@@ -436,7 +443,7 @@ const InvoiceDetails = () => {
                         <td>{payment.paymentMethod}</td>
                         <td>{payment.transactionId || '-'}</td>
                         <td>{payment.notes || '-'}</td>
-                        <td style={{ textAlign: 'right' }}><strong>LKR {payment.amount.toLocaleString()}</strong></td>
+                        <td className="invoice-money"><strong>{formatLkr(payment.amount)}</strong></td>
                       </tr>
                     ))}
                   </tbody>
@@ -446,7 +453,7 @@ const InvoiceDetails = () => {
           )}
 
           {/* Footer */}
-          <div style={{ marginTop: '3rem', paddingTop: '2rem', borderTop: '1px solid #e2e8f0', textAlign: 'center', color: '#64748b', fontSize: '0.875rem' }}>
+          <div className="invoice-document-footer">
             <p>Thank you for choosing our hotel!</p>
             <p>For any queries, please contact us at info@hotelpms.com</p>
           </div>

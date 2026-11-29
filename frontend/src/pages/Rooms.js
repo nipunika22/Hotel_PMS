@@ -1,14 +1,15 @@
 // frontend/src/pages/Rooms.js
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaPlus, FaEdit, FaTrash, FaSearch, FaBed, FaTools, FaTimes, FaBroom, FaShieldAlt, FaEye } from 'react-icons/fa';
+import { FaPlus, FaEdit, FaTrash, FaSearch, FaBed, FaTools, FaTimes, FaBroom, FaEye, FaCheckCircle, FaUser } from 'react-icons/fa';
 import { roomAPI, maintenanceAPI, housekeepingAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'react-toastify';
-import PageHeader from '../components/ui/PageHeader';
 import StatusBadge from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
 import { StatsSkeleton } from '../components/ui/LoadingSkeleton';
+
+const formatLkr = (value) => `LKR ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const Rooms = () => {
   const navigate = useNavigate();
@@ -22,6 +23,7 @@ const Rooms = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [floorFilter, setFloorFilter] = useState('all');
 
   // Maintenance action modal
   const [showMntModal, setShowMntModal] = useState(false);
@@ -138,10 +140,19 @@ const Rooms = () => {
       room.roomType?.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || room.status === statusFilter;
     const matchesType = typeFilter === 'all' || room.roomType === typeFilter;
-    return matchesSearch && matchesStatus && matchesType;
+    const matchesFloor = floorFilter === 'all' || String(room.floor) === String(floorFilter);
+    return matchesSearch && matchesStatus && matchesType && matchesFloor;
   });
 
   const roomTypes = [...new Set(rooms.map(r => r.roomType))];
+  const floors = [...new Set(rooms.map(room => room.floor).filter(floor => floor !== null && floor !== undefined && floor !== ''))]
+    .sort((first, second) => Number(first) - Number(second));
+  const roomSummary = [
+    { label: 'Total Rooms', value: rooms.length, icon: FaBed, tone: 'total', note: 'Room inventory' },
+    { label: 'Available Rooms', value: rooms.filter(room => room.status === 'Available').length, icon: FaCheckCircle, tone: 'available', note: 'Ready for guests' },
+    { label: 'Occupied Rooms', value: rooms.filter(room => room.status === 'Occupied').length, icon: FaUser, tone: 'occupied', note: 'Currently checked in' },
+    { label: 'Maintenance', value: rooms.filter(room => ['Maintenance', 'Out of Order'].includes(room.status)).length, icon: FaTools, tone: 'maintenance', note: 'Maintenance or out of order' }
+  ];
 
   if (loading) {
     return (
@@ -156,22 +167,29 @@ const Rooms = () => {
   }
 
   return (
-    <div>
-      <div className="content-wrapper">
-        <PageHeader 
-          title="Rooms" 
-          subtitle="Manage room inventory, availability and status."
-        >
-          <button onClick={() => navigate('/rooms/new')} className="btn btn-primary">
-            <FaPlus /> Add Room
+    <div className="room-management-page">
+      <div className="content-wrapper room-management-content">
+        <header className="room-management-header">
+          <div className="room-management-heading"><span className="room-management-title-icon"><FaBed aria-hidden="true" /></span><div><h1>Room Management</h1><p>Manage hotel rooms, room types, pricing, and availability.</p></div></div>
+          <button onClick={() => navigate('/rooms/new')} className="btn btn-primary room-add-button">
+            <FaPlus aria-hidden="true" /> Add New Room
           </button>
-        </PageHeader>
+        </header>
+
+        <section className="room-summary-grid" aria-label="Room overview">
+          {roomSummary.map(({ label, value, icon: Icon, tone, note }) => (
+            <article className="room-summary-card" key={label}>
+              <span className={`room-summary-icon is-${tone}`}><Icon aria-hidden="true" /></span>
+              <div><span className="room-summary-label">{label}</span><strong>{value}</strong><small>{note}</small></div>
+            </article>
+          ))}
+        </section>
 
         {/* Filters */}
-        <div className="filters">
-          <div className="filter-row">
+        <div className="filters room-management-filters">
+          <div className="filter-row room-management-filter-row">
             <div className="search-box">
-              <FaSearch />
+              <FaSearch aria-hidden="true" />
               <input
                 type="text"
                 placeholder="Search room number or type..."
@@ -183,7 +201,7 @@ const Rooms = () => {
               className="form-control"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              style={{ maxWidth: '180px' }}
+              aria-label="Filter by room status"
             >
               <option value="all">All Status</option>
               <option value="Available">Available</option>
@@ -197,12 +215,16 @@ const Rooms = () => {
               className="form-control"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              style={{ maxWidth: '180px' }}
+              aria-label="Filter by room type"
             >
               <option value="all">All Types</option>
               {roomTypes.map(type => (
                 <option key={type} value={type}>{type}</option>
               ))}
+            </select>
+            <select className="form-control" value={floorFilter} onChange={(e) => setFloorFilter(e.target.value)} aria-label="Filter by floor">
+              <option value="all">All Floors</option>
+              {floors.map(floor => <option key={floor} value={floor}>Floor {floor}</option>)}
             </select>
           </div>
         </div>
@@ -211,9 +233,9 @@ const Rooms = () => {
           <EmptyState 
             icon={FaBed}
             title="No rooms found"
-            message={searchTerm || statusFilter !== 'all' ? "Try adjusting your filters." : "Add your first room to get started."}
+            message={searchTerm || statusFilter !== 'all' || typeFilter !== 'all' || floorFilter !== 'all' ? "Try adjusting your filters." : "Add your first room to get started."}
             action={
-              !searchTerm && statusFilter === 'all' && (
+              !searchTerm && statusFilter === 'all' && typeFilter === 'all' && floorFilter === 'all' && (
                 <button onClick={() => navigate('/rooms/new')} className="btn btn-primary">
                   <FaPlus /> Add Room
                 </button>
@@ -254,7 +276,7 @@ const Rooms = () => {
                   )}
                   <div className="room-card-footer">
                     <div className="room-card-price">
-                      ₹{room.basePrice?.toLocaleString()}
+                      {formatLkr(room.basePrice)}
                       <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--text-muted)', fontWeight: 400 }}>/night</span>
                     </div>
                     <div className="table-actions">
@@ -311,7 +333,7 @@ const Rooms = () => {
       </div>
 
       {/* Maintenance Action Modal */}
-      {detailRoom && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailRoom(null); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="room-detail-title"><div className="modal-header"><h2 id="room-detail-title">Room #{detailRoom.roomNumber}</h2><button type="button" className="btn btn-ghost btn-sm" onClick={() => setDetailRoom(null)} aria-label="Close room details"><FaTimes /></button></div><div className="modal-body"><p><strong>Type:</strong> {detailRoom.roomType}</p><p><strong>Status:</strong> {detailRoom.status}</p><p><strong>Capacity:</strong> {detailRoom.capacity?.maxOccupancy ?? '—'} guests</p><p><strong>Price:</strong> {detailRoom.basePrice?.toLocaleString()} / night</p><p><strong>Description:</strong> {detailRoom.description || 'No description provided.'}</p><p><strong>Amenities:</strong> {detailRoom.amenities?.length ? detailRoom.amenities.join(', ') : 'None listed'}</p>{detailRoom.images?.length > 0 && <div className="room-detail-images">{detailRoom.images.map((image, index) => <img key={`${image}-${index}`} src={image} alt={`Room ${detailRoom.roomNumber} ${index + 1}`} loading="lazy" />)}</div>}</div></section></div>}
+      {detailRoom && <div className="modal-backdrop room-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailRoom(null); }}><section className="modal room-detail-modal" role="dialog" aria-modal="true" aria-labelledby="room-detail-title"><div className="modal-header"><div><span className="room-detail-eyebrow">Room details</span><h2 id="room-detail-title">Room #{detailRoom.roomNumber}</h2></div><button type="button" className="btn btn-ghost btn-sm" onClick={() => setDetailRoom(null)} aria-label="Close room details"><FaTimes /></button></div><div className="modal-body"><div className="room-detail-grid"><p><span>Room Type</span><strong>{detailRoom.roomType}</strong></p><p><span>Floor</span><strong>{detailRoom.floor ?? '—'}</strong></p><p><span>Bed Configuration</span><strong>{detailRoom.bedConfiguration || '—'}</strong></p><p><span>Capacity</span><strong>{detailRoom.capacity?.maxOccupancy ?? '—'} guests</strong></p><p><span>Status</span><strong><StatusBadge status={detailRoom.status} /></strong></p><p><span>Base Price</span><strong>{formatLkr(detailRoom.basePrice)} / night</strong></p>{detailRoom.weekendPrice !== undefined && <p><span>Weekend Price</span><strong>{formatLkr(detailRoom.weekendPrice)} / night</strong></p>}</div><div className="room-detail-copy"><h3>Description</h3><p>{detailRoom.description || 'No description provided.'}</p><h3>Amenities</h3><p>{detailRoom.amenities?.length ? detailRoom.amenities.join(', ') : 'None listed'}</p></div>{detailRoom.images?.length > 0 && <div className="room-detail-images">{detailRoom.images.map((image, index) => <img key={`${image}-${index}`} src={image} alt={`Room ${detailRoom.roomNumber} ${index + 1}`} loading="lazy" />)}</div>}</div></section></div>}
       {showMntModal && selectedRoom && (
         <div className="modal-backdrop">
           <div className="modal" style={{ maxWidth: '480px' }}>
@@ -389,7 +411,7 @@ const Rooms = () => {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Estimated Cost (₹)</label>
+                  <label className="form-label">Estimated Cost (LKR)</label>
                   <input
                     type="number"
                     min="0"

@@ -37,6 +37,7 @@ const Maintenance = () => {
   const [rooms, setRooms] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
   const [activeTab, setActiveTab] = useState(isTechnician ? 'my' : 'all');
 
   // Filters
@@ -70,29 +71,24 @@ const Maintenance = () => {
   const [blockData, setBlockData] = useState({ roomId: '', reason: '' });
 
   const fetchData = useCallback(async () => {
-    try {
-      const [ticketsRes, roomsRes] = await Promise.all([
-        maintenanceAPI.getTickets(),
-        roomAPI.getRooms()
-      ]);
-      setTickets(ticketsRes.data);
-      setRooms(roomsRes.data);
-
-      if (isTechnician) {
-        const myRes = await maintenanceAPI.getMyTickets();
-        setMyTickets(myRes.data);
-      }
-
-      if (isSupervisor) {
-        const techRes = await maintenanceAPI.getTechnicians();
-        setTechnicians(techRes.data);
-      }
-    } catch (err) {
-      console.error('Fetch maintenance error:', err);
-      toast.error('Failed to load maintenance data');
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    setLoadErrors([]);
+    const labels = ['work orders', 'room inventory'];
+    const requests = [maintenanceAPI.getTickets(), roomAPI.getRooms()];
+    if (isTechnician) { labels.push('my assignments'); requests.push(maintenanceAPI.getMyTickets()); }
+    if (isSupervisor) { labels.push('technician list'); requests.push(maintenanceAPI.getTechnicians()); }
+    const results = await Promise.allSettled(requests);
+    const errors = [];
+    let index = 0;
+    if (results[index].status === 'fulfilled') setTickets(Array.isArray(results[index].value.data) ? results[index].value.data : []); else errors.push(labels[index]);
+    index++;
+    if (results[index].status === 'fulfilled') setRooms(Array.isArray(results[index].value.data) ? results[index].value.data : []); else errors.push(labels[index]);
+    index++;
+    if (isTechnician) { if (results[index].status === 'fulfilled') setMyTickets(Array.isArray(results[index].value.data) ? results[index].value.data : []); else errors.push(labels[index]); index++; }
+    if (isSupervisor && results[index].status === 'fulfilled') setTechnicians(Array.isArray(results[index].value.data) ? results[index].value.data : []); else if (isSupervisor) errors.push(labels[index]);
+    setLoadErrors(errors);
+    if (errors.length) toast.error(`Could not load ${errors.join(', ')}.`);
+    setLoading(false);
   }, [isTechnician, isSupervisor]);
 
   useEffect(() => {
@@ -243,6 +239,10 @@ const Maintenance = () => {
           )}
         </div>
       </PageHeader>
+
+      {loadErrors.length > 0 && <div className="ops-data-warning" role="alert">
+        Could not load {loadErrors.join(', ')}. <button type="button" className="btn btn-ghost btn-sm" onClick={fetchData}>Retry</button>
+      </div>}
 
       {/* KPI Stats */}
       <div className="stats-grid" style={{ marginBottom: '1.5rem' }}>

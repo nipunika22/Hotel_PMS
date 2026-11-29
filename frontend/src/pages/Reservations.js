@@ -14,6 +14,8 @@ const Reservations = () => {
   const navigate = useNavigate();
   const [reservations, setReservations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
+  const [processingId, setProcessingId] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [checkInFrom, setCheckInFrom] = useState('');
@@ -26,6 +28,8 @@ const Reservations = () => {
   }, [statusFilter]);
 
   const fetchReservations = async () => {
+    setLoading(true);
+    setFetchError('');
     try {
       let response;
       if (statusFilter === 'all') {
@@ -33,27 +37,34 @@ const Reservations = () => {
       } else {
         response = await reservationAPI.getReservationsByStatus(statusFilter);
       }
-      setReservations(response.data);
+      const rows = Array.isArray(response.data) ? response.data : response.data?.reservations;
+      setReservations(Array.isArray(rows) ? rows : []);
     } catch (error) {
-      toast.error('Failed to load reservations');
+      const message = error.response?.data?.error || 'Failed to load reservations';
+      setFetchError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
   };
 
   const handleCheckIn = async (id) => {
-    if (!window.confirm('Check in this guest?')) return;
+    if (processingId || !window.confirm('Check in this guest?')) return;
+    setProcessingId(id);
     try {
       await reservationAPI.checkIn(id, { actualCheckInDate: new Date() });
       toast.success('Guest checked in successfully');
       fetchReservations();
     } catch (error) {
       toast.error(error.response?.data?.error || 'Check-in failed');
+    } finally {
+      setProcessingId(null);
     }
   };
 
   const handleCheckOut = async (id) => {
-    if (!window.confirm('Check out this guest?')) return;
+    if (processingId || !window.confirm('Check out this guest?')) return;
+    setProcessingId(id);
     try {
       const response = await reservationAPI.checkOut(id, { actualCheckOutDate: new Date() });
       
@@ -71,6 +82,8 @@ const Reservations = () => {
       } else {
         toast.error(error.response?.data?.error || 'Check-out failed');
       }
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -137,6 +150,11 @@ const Reservations = () => {
 
         {loading ? (
           <TableSkeleton rows={6} cols={8} />
+        ) : fetchError ? (
+          <div className="admin-inline-empty" role="alert">
+            <p>{fetchError}</p>
+            <button type="button" onClick={fetchReservations} className="btn btn-secondary">Retry</button>
+          </div>
         ) : filteredReservations.length === 0 ? (
           <EmptyState 
             icon={FaCalendarAlt}
@@ -234,6 +252,7 @@ const Reservations = () => {
                               className="btn btn-icon btn-sm btn-success"
                               title="Check In"
                               aria-label="Check in guest"
+                              disabled={processingId === reservation._id}
                             >
                               <FaCheck />
                             </button>
@@ -244,6 +263,7 @@ const Reservations = () => {
                               className="btn btn-icon btn-sm btn-warning"
                               title="Check Out"
                               aria-label="Check out guest"
+                              disabled={processingId === reservation._id}
                             >
                               <FaTimes />
                             </button>

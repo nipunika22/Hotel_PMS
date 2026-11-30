@@ -601,6 +601,14 @@ function AppContent() {
             </StaffRoute>
           }
         />
+        <Route
+          path="/events/invoices/:id"
+          element={
+            <CustomerRoute>
+              <InvoiceDetails eventInvoice />
+            </CustomerRoute>
+          }
+        />
 
         {/* Financial Management & Payment Transactions Routes */}
         <Route

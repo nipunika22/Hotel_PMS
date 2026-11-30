@@ -202,6 +202,7 @@ paymentSchema.pre("validate", function(next) {
 
 // Compound indexes for querying and analytics
 paymentSchema.index({ property: 1, paymentStatus: 1, paymentDate: -1 });
+paymentSchema.index({ property: 1, paymentStatus: 1, refundDate: -1 });
 paymentSchema.index({ property: 1, purpose: 1, paymentStatus: 1 });
 paymentSchema.index({ user: 1, paymentDate: -1 });
 

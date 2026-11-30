@@ -39,6 +39,40 @@
 @media(max-width:760px){.events-intro{grid-template-columns:1fr;gap:1.6rem;padding:1rem 20px 1.5rem}.events-intro>img{max-height:360px}.events-spaces,.events-special{padding:4rem 20px}.events-space-grid{grid-template-columns:1fr}.events-space-image{height:235px}}
 @media(max-width:600px){.events-service-grid{grid-template-columns:1fr}.events-intro-copy h2{font-size:2rem}.events-spaces,.events-special{padding:3.5rem 18px}}
 
+.events-pricing-legacy{display:none!important}
+.events-food-packages{margin:1.75rem 0}
+.events-food-packages-heading{margin-bottom:1rem}
+.events-food-packages-heading h2{margin:0 0 .45rem!important;padding:0!important;border:0!important;font-size:1.2rem!important}
+.events-food-packages-heading p,.events-price-breakdown>p{margin:0;color:#747970;font-size:.82rem;line-height:1.6}
+.events-food-package-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.events-food-package-card{display:flex;min-width:0;flex-direction:column;padding:1.2rem;border:1px solid #e6e1d6;border-radius:13px;background:#fff;box-shadow:0 6px 20px rgba(26,45,38,.055);transition:border-color .2s,box-shadow .2s,transform .2s}
+.events-food-package-card.selected{border:2px solid #a68a50;padding:calc(1.2rem - 1px);background:#fcfaf5;box-shadow:0 10px 26px rgba(137,111,55,.14)}
+.events-food-package-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.8rem}
+.events-food-package-card h3{margin:0 0 .35rem;color:#203a32;font:600 1.15rem/1.35 var(--font-family-primary,'Poppins',sans-serif)}
+.events-food-package-card-heading strong{color:#947b45;font-size:.96rem}
+.events-food-package-card-heading strong span{color:#747970;font-size:.74rem;font-weight:500}
+.events-food-package-selected{display:flex;width:27px;height:27px;flex:0 0 27px;align-items:center;justify-content:center;border-radius:50%;background:#a68a50;color:#fff;font-size:.72rem}
+.events-food-package-description{min-height:2.6em;margin:.9rem 0;color:#747970;font-size:.8rem;line-height:1.6}
+.events-food-package-card ul{display:grid;gap:.55rem;margin:0 0 1.1rem;padding:0;list-style:none}
+.events-food-package-card li{display:flex;align-items:flex-start;gap:.55rem;color:#43564d;font-size:.8rem;line-height:1.45}
+.events-food-package-card li svg{flex:0 0 auto;margin-top:.18rem;color:#a68a50;font-size:.72rem}
+.events-food-package-card>.events-button{width:100%;margin-top:auto}
+.events-button-selected{background:#203a32;color:#fff}
+.events-button-selected:hover{background:#2d5044}
+.events-food-packages-state{display:flex;align-items:center;justify-content:center;gap:.75rem;min-height:88px;padding:1rem;border:1px dashed #d8d1c2;border-radius:11px;background:#f8f6f0;color:#64736b;text-align:center;font-size:.84rem}
+.events-food-packages-error{color:#a33d36}
+.events-food-packages-error .events-button{flex:0 0 auto}
+.events-food-package-error{display:block;margin-top:.65rem;color:#a33d36;font-size:.74rem}
+.events-price-breakdown{margin:1.5rem 0;padding:1.25rem 1.4rem;border:1px solid #e8e2d6;border-radius:12px;background:#f8f6f0}
+.events-price-breakdown h2{margin:0 0 .7rem!important;padding:0!important;border:0!important;color:#294239;font-size:1rem!important}
+.events-price-breakdown dl{display:grid;gap:.35rem;margin:0 0 .75rem}
+.events-price-breakdown dl>div{display:flex;justify-content:space-between;gap:1rem;color:#53645a;font-size:.84rem}
+.events-price-breakdown dt{font-weight:500}
+.events-price-breakdown dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.events-price-breakdown .events-price-total{margin-top:.35rem;padding-top:.7rem;border-top:1px solid #ded7c9;color:#203a32;font-size:1rem;font-weight:700}
+.events-price-breakdown .events-price-total dd{color:#947b45}
+@media(max-width:760px){.events-food-package-grid{grid-template-columns:1fr}.events-food-package-description{min-height:0}.events-price-breakdown{padding:1rem}.events-price-breakdown dl>div{font-size:.78rem}}
+
 /* Premium customer-facing event experience */
 .events-page{color:#253b35;background:#fbfaf7}
 .events-hero{min-height:76vh;padding:8rem 1.5rem 5.5rem;background-position:center 52%}

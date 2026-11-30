@@ -1,75 +1,162 @@
 // frontend/src/pages/FinancialDashboard.js
 import React, { useState, useEffect } from 'react';
 import { 
-  FaChartPie, 
-  FaCalendarAlt, 
   FaDownload, 
   FaSync, 
   FaMoneyBillWave, 
   FaUndo, 
-  FaBed, 
-  FaUtensils, 
-  FaGlassCheers, 
   FaFileInvoiceDollar,
-  FaArrowUp,
   FaCheckCircle,
   FaClock,
-  FaExclamationCircle,
   FaHotel,
   FaPrint
 } from 'react-icons/fa';
-import { paymentAPI, propertyAPI } from '../services/api';
+import { financialAPI, propertyAPI } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { ArcElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, LineElement, PointElement, Tooltip } from 'chart.js';
+import { Doughnut, Line } from 'react-chartjs-2';
 import { toast } from 'react-toastify';
 import '../components/PaymentModal.css';
 
+ChartJS.register(ArcElement, CategoryScale, Legend, LinearScale, LineElement, PointElement, Tooltip);
+
+const createEmptyExpenseForm = () => ({
+  title: '', description: '', category: 'Other', department: 'Other',
+  quantity: 1, unitCost: '', expenseDate: new Date().toISOString().slice(0, 10),
+  supplier: '', receiptReference: ''
+});
+
+const getExportErrorMessage = async (error) => {
+  const data = error.response?.data;
+  if (!(data instanceof Blob)) return data?.error || error.message || 'Failed to export financial report';
+  const responseText = await data.text();
+  if (!responseText) return `Failed to export financial report${error.response?.status ? ` (${error.response.status})` : ''}`;
+  try {
+    return JSON.parse(responseText).error || responseText;
+  } catch {
+    return responseText;
+  }
+};
+
 const FinancialDashboard = () => {
+  const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState(null);
+  const [transactions, setTransactions] = useState([]);
+  const [transactionPage, setTransactionPage] = useState(1);
+  const [transactionPagination, setTransactionPagination] = useState(null);
+  const [expenseModal, setExpenseModal] = useState(false);
+  const [editingExpenseId, setEditingExpenseId] = useState(null);
+  const [expenseForm, setExpenseForm] = useState(createEmptyExpenseForm);
+  const [savingExpense, setSavingExpense] = useState(false);
+  const [expensePayMethod, setExpensePayMethod] = useState('Cash');
   const [properties, setProperties] = useState([]);
-  const [selectedProperty, setSelectedProperty] = useState('ALL');
+  const [selectedProperty, setSelectedProperty] = useState(() => {
+    const assigned = [user?.property, ...(user?.allowedProperties || [])]
+      .filter(Boolean).map((property) => String(property._id || property));
+    const saved = localStorage.getItem('superAdminPropertyContext');
+    const isGlobalAdmin = user?.role === 'super_admin' || (user?.role === 'admin' && !user?.departmentAdmin);
+    if (isGlobalAdmin) return saved || 'ALL';
+    if (saved && assigned.includes(saved)) return saved;
+    if (user?.property || assigned.length === 1) return 'ALL';
+    return assigned[0] || 'ALL';
+  });
   
   // Quick date ranges
   const [dateRangeMode, setDateRangeMode] = useState('30days'); // 'today', '7days', '30days', 'custom'
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('ALL');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [transactionSearch, setTransactionSearch] = useState('');
+  const userPropertyId = user?.property?._id || user?.property || user?.allowedProperties?.[0]?._id || user?.allowedProperties?.[0];
+  const currentProperty = properties.find((property) => String(property._id) === String(selectedProperty !== 'ALL' ? selectedProperty : userPropertyId))
+    || properties.find((property) => property.code === 'SL-MAIN')
+    || properties[0];
+  const propertyTimeZone = currentProperty?.timezone || 'UTC';
+  const propertyDateFormatter = new Intl.DateTimeFormat(undefined, { timeZone: propertyTimeZone });
 
   useEffect(() => {
     fetchProperties();
   }, []);
 
   useEffect(() => {
+    const assigned = [user?.property, ...(user?.allowedProperties || [])]
+      .filter(Boolean).map((property) => String(property._id || property));
+    const isGlobalAdmin = user?.role === 'super_admin' || (user?.role === 'admin' && !user?.departmentAdmin);
+    if (selectedProperty === 'ALL') {
+      localStorage.removeItem('superAdminPropertyContext');
+      if (!isGlobalAdmin && !user?.property && assigned.length > 1) setSelectedProperty(assigned[0]);
+    } else if (isGlobalAdmin || assigned.includes(selectedProperty)) {
+      localStorage.setItem('superAdminPropertyContext', selectedProperty);
+    }
+  }, [selectedProperty, user]);
+
+  useEffect(() => {
     fetchAnalytics();
-  }, [selectedProperty, dateRangeMode, startDate, endDate]);
+  }, [selectedProperty, properties, user, dateRangeMode, startDate, endDate, departmentFilter, paymentMethodFilter, statusFilter, typeFilter, transactionSearch, transactionPage]);
 
   const fetchProperties = async () => {
     try {
       const res = await propertyAPI.getProperties();
-      setProperties(res.data || []);
+      const allProperties = res.data || [];
+      const isGlobalAdmin = user?.role === 'super_admin' || (user?.role === 'admin' && !user?.departmentAdmin);
+      if (isGlobalAdmin) {
+        setProperties(allProperties);
+      } else {
+        const assigned = [user?.property, ...(user?.allowedProperties || [])]
+          .filter(Boolean).map((property) => String(property._id || property));
+        setProperties(allProperties.filter((property) => assigned.includes(String(property._id))));
+      }
     } catch (e) {
-      console.warn('Failed to load properties list:', e);
+      toast.error(e.response?.data?.error || 'Failed to load properties');
     }
   };
 
   const getEffectiveDates = () => {
-    const now = new Date();
+    const dateInTimeZone = (date) => {
+      const values = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: propertyTimeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(date).filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+      return `${values.year}-${values.month}-${values.day}`;
+    };
+    const shiftDate = (value, days) => {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    };
+    const today = dateInTimeZone(new Date());
     let s = null;
-    let e = now.toISOString();
+    let e = today;
 
     if (dateRangeMode === 'today') {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      s = start.toISOString();
+      s = today;
+    } else if (dateRangeMode === 'yesterday') {
+      s = shiftDate(today, -1);
+      e = s;
     } else if (dateRangeMode === '7days') {
-      const start = new Date(now);
-      start.setDate(now.getDate() - 7);
-      s = start.toISOString();
+      s = shiftDate(today, -6);
     } else if (dateRangeMode === '30days') {
-      const start = new Date(now);
-      start.setDate(now.getDate() - 30);
-      s = start.toISOString();
+      s = shiftDate(today, -29);
+    } else if (dateRangeMode === 'thisMonth') {
+      s = `${today.slice(0, 7)}-01`;
+    } else if (dateRangeMode === 'lastMonth') {
+      const firstOfThisMonth = new Date(`${today.slice(0, 7)}-01T00:00:00.000Z`);
+      const lastOfLastMonth = new Date(firstOfThisMonth);
+      lastOfLastMonth.setUTCDate(0);
+      e = lastOfLastMonth.toISOString().slice(0, 10);
+      const firstOfLastMonth = new Date(`${e.slice(0, 7)}-01T00:00:00.000Z`);
+      s = firstOfLastMonth.toISOString().slice(0, 10);
+    } else if (dateRangeMode === 'thisYear') {
+      s = `${today.slice(0, 4)}-01-01`;
     } else if (dateRangeMode === 'custom') {
-      s = startDate ? new Date(startDate).toISOString() : null;
-      e = endDate ? new Date(endDate).toISOString() : null;
+      s = startDate || null;
+      e = endDate || null;
     }
 
     return { s, e };
@@ -82,11 +169,21 @@ const FinancialDashboard = () => {
       const params = {
         propertyId: selectedProperty !== 'ALL' ? selectedProperty : undefined,
         startDate: s || undefined,
-        endDate: e || undefined
+        endDate: e || undefined,
+        department: departmentFilter,
+        paymentMethod: paymentMethodFilter,
+        status: statusFilter,
+        type: typeFilter,
+        search: transactionSearch || undefined
       };
 
-      const res = await paymentAPI.getFinancialAnalytics(params);
+      const [res, transactionsRes] = await Promise.all([
+        financialAPI.getOverview(params),
+        financialAPI.getTransactions({ ...params, page: transactionPage, limit: 25 })
+      ]);
       setAnalytics(res.data || null);
+      setTransactions(transactionsRes.data?.transactions || []);
+      setTransactionPagination(transactionsRes.data?.pagination || null);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to load financial analytics');
     } finally {
@@ -94,82 +191,104 @@ const FinancialDashboard = () => {
     }
   };
 
-  // CSV Report Export
-  const handleExportCSV = async () => {
+  const handleExport = async (format = 'csv') => {
     try {
       toast.info('Preparing export report...');
       const { s, e } = getEffectiveDates();
-      const res = await paymentAPI.getPayments({
-        limit: 1000,
+      const params = {
         propertyId: selectedProperty !== 'ALL' ? selectedProperty : undefined,
         startDate: s || undefined,
-        endDate: e || undefined
-      });
-
-      const payments = res.data?.payments || [];
-      if (payments.length === 0) {
-        toast.warning('No payments found for the selected period to export.');
-        return;
-      }
-
-      const headers = [
-        'Payment Reference',
-        'Date',
-        'Customer Name',
-        'Customer Email',
-        'Service Purpose',
-        'Gateway Method',
-        'Gateway Txn ID',
-        'Currency',
-        'Gross Amount',
-        'Refunded Amount',
-        'Net Amount',
-        'Status'
-      ];
-
-      const rows = payments.map(p => [
-        p.paymentReference,
-        new Date(p.paymentDate || p.createdAt).toISOString(),
-        `"${p.user?.name || 'Guest'}"`,
-        `"${p.user?.email || ''}"`,
-        p.purpose,
-        p.gatewayMethod || p.paymentMethod || 'Online',
-        p.gatewayTransactionId || p.transactionId || '',
-        p.currency || 'LKR',
-        p.amount || 0,
-        p.refundAmount || 0,
-        (p.amount || 0) - (p.refundAmount || 0),
-        p.paymentStatus
-      ]);
-
-      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-      const encodedUri = encodeURI(csvContent);
+        endDate: e || undefined,
+        department: departmentFilter,
+        paymentMethod: paymentMethodFilter,
+        status: statusFilter,
+        type: typeFilter,
+        search: transactionSearch || undefined,
+      };
+      const response = await financialAPI.exportTransactions({ ...params, format });
+      const file = new Blob([response.data]);
+      const url = window.URL.createObjectURL(file);
       const link = document.createElement('a');
-      link.setAttribute('href', encodedUri);
-      link.setAttribute('download', `Serendib-Financial-Report-${new Date().toISOString().slice(0, 10)}.csv`);
+      link.href = url;
+      link.download = `HotelPMS-Financial-Transactions-${new Date().toISOString().slice(0, 10)}.${format}`;
       document.body.appendChild(link);
       link.click();
-      document.body.removeChild(link);
-      toast.success('Financial report exported successfully.');
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      toast.success(`Financial ${format.toUpperCase()} export downloaded.`);
     } catch (err) {
-      toast.error('Failed to export CSV report');
+      toast.error(await getExportErrorMessage(err));
     }
   };
 
-  const getPurposeLabel = (p) => {
-    switch (p) {
-      case 'room_booking': return 'Room Reservations';
-      case 'restaurant_dining': return 'Restaurant Dining';
-      case 'event_booking': return 'Events & Banquets';
-      case 'invoice_settlement': return 'Invoice Settlements';
-      default: return p;
+  const saveExpense = async (event) => {
+    event.preventDefault();
+    try {
+      setSavingExpense(true);
+      const payload = {
+        ...expenseForm,
+        quantity: Number(expenseForm.quantity),
+        unitCost: Number(expenseForm.unitCost)
+      };
+      if (editingExpenseId) {
+        await financialAPI.updateExpense(editingExpenseId, payload);
+      } else {
+        await financialAPI.createExpense({
+          ...payload,
+          propertyId: selectedProperty !== 'ALL' ? selectedProperty : undefined
+        });
+      }
+      setExpenseModal(false);
+      setEditingExpenseId(null);
+      setExpenseForm(createEmptyExpenseForm());
+      toast.success('Expense recorded');
+      await fetchAnalytics();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to record expense');
+    } finally {
+      setSavingExpense(false);
+    }
+  };
+
+  const editExpense = async (expenseId) => {
+    try {
+      const response = await financialAPI.getExpense(expenseId);
+      const expense = response.data?.expense;
+      if (!expense) throw new Error('Expense record was not returned');
+      setEditingExpenseId(expenseId);
+      setExpenseForm({
+        title: expense.title || '',
+        description: expense.description || '',
+        category: expense.category || 'Other',
+        department: expense.department || 'Other',
+        quantity: expense.quantity || 1,
+        unitCost: expense.unitCost ?? '',
+        expenseDate: expense.expenseDate ? new Date(expense.expenseDate).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
+        supplier: expense.supplier || '',
+        receiptReference: expense.receiptReference || ''
+      });
+      setExpenseModal(true);
+    } catch (error) {
+      toast.error(error.response?.data?.error || error.message || 'Failed to load expense');
+    }
+  };
+
+  const markExpensePaid = async (expenseId) => {
+    try {
+      await financialAPI.markExpensePaid(expenseId, { paymentMethod: expensePayMethod });
+      toast.success('Expense marked paid');
+      await fetchAnalytics();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update expense');
     }
   };
 
   const summary = analytics?.summary || {};
-  const totalRevenue = summary.totalConfirmedRevenue || 0;
+  const totalRevenue = summary.grossRevenue || 0;
   const netRevenue = summary.netRevenue || 0;
-  const totalRefunds = summary.totalRefundedAmount || 0;
+  const totalRefunds = summary.totalRefunds || 0;
+  const trends = analytics?.trends || [];
+  const trendLabels = trends.map((item) => item.date);
 
   return (
     <div className="pms-page-container" style={{ padding: '1.5rem 2rem', fontFamily: "'Poppins', sans-serif" }}>
@@ -180,7 +299,7 @@ const FinancialDashboard = () => {
             Financial Management & Revenue Analytics
           </h1>
           <p style={{ color: '#64748B', fontSize: '0.875rem', margin: '0.25rem 0 0 0' }}>
-            Serendib Sanctuary chain-wide reconciled financial dashboard.
+            Property-scoped cash flow, invoicing, refunds, and operating expenses.
           </p>
         </div>
 
@@ -209,11 +328,20 @@ const FinancialDashboard = () => {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={handleExportCSV}
+            onClick={() => handleExport('csv')}
             style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
           >
             <FaDownload />
             <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline-secondary"
+            onClick={() => handleExport('xlsx')}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
+          >
+            <FaDownload />
+            <span>Export Excel</span>
           </button>
         </div>
       </div>
@@ -235,8 +363,12 @@ const FinancialDashboard = () => {
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           {[
             { id: 'today', label: 'Today' },
+            { id: 'yesterday', label: 'Yesterday' },
             { id: '7days', label: 'Last 7 Days' },
             { id: '30days', label: 'Last 30 Days' },
+            { id: 'thisMonth', label: 'This Month' },
+            { id: 'lastMonth', label: 'Last Month' },
+            { id: 'thisYear', label: 'This Year' },
             { id: 'custom', label: 'Custom Range' }
           ].map(tab => (
             <button
@@ -275,16 +407,41 @@ const FinancialDashboard = () => {
             <FaHotel style={{ color: '#64748B' }} />
             <select
               value={selectedProperty}
-              onChange={(e) => setSelectedProperty(e.target.value)}
+              onChange={(e) => { setSelectedProperty(e.target.value); setTransactionPage(1); }}
               style={{ padding: '0.45rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #CBD5E1', fontSize: '0.85rem' }}
             >
-              <option value="ALL">All Chain Properties</option>
+              <option value="ALL">Current property</option>
               {properties.map(p => (
                 <option key={p._id} value={p._id}>{p.name} ({p.city})</option>
               ))}
             </select>
           </div>
         )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <select aria-label="Filter by department" value={departmentFilter} onChange={(e) => { setDepartmentFilter(e.target.value); setTransactionPage(1); }}>
+            {['ALL', 'Rooms', 'Events', 'Restaurant', 'Offers', 'Administration', 'Shared', 'Other'].map((value) =>
+              <option key={value} value={value}>{value === 'ALL' ? 'All departments' : value}</option>
+            )}
+          </select>
+          <select aria-label="Filter by payment method" value={paymentMethodFilter} onChange={(e) => { setPaymentMethodFilter(e.target.value); setTransactionPage(1); }}>
+            {['ALL', 'Cash', 'Card', 'Bank Transfer', 'PayHere', 'Online', 'Other'].map((value) =>
+              <option key={value} value={value}>{value === 'ALL' ? 'All methods' : value}</option>
+            )}
+          </select>
+          <select aria-label="Filter by transaction status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setTransactionPage(1); }}>
+            {['ALL', 'completed', 'partially_refunded', 'refunded', 'Paid', 'Pending'].map((value) =>
+              <option key={value} value={value}>{value === 'ALL' ? 'All statuses' : value}</option>
+            )}
+          </select>
+          <select aria-label="Filter by transaction type" value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setTransactionPage(1); }}>
+            {['ALL', 'Income', 'Expense', 'Refund'].map((value) =>
+              <option key={value} value={value}>{value === 'ALL' ? 'All transaction types' : value}</option>
+            )}
+          </select>
+          <input aria-label="Search transactions" type="search" placeholder="Search reference, title, supplier"
+            value={transactionSearch} onChange={(e) => { setTransactionSearch(e.target.value); setTransactionPage(1); }} />
+          <button type="button" className="btn btn-primary" onClick={() => { setEditingExpenseId(null); setExpenseForm(createEmptyExpenseForm()); setExpenseModal(true); }}>Record Expense</button>
+        </div>
       </div>
 
       {/* Main KPI Cards */}
@@ -297,27 +454,27 @@ const FinancialDashboard = () => {
         <div style={{ background: '#FFFFFF', padding: '1.5rem', borderRadius: '0.85rem', border: '1px solid #E2E8F0', borderLeft: '4px solid #059669', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
-              Gross Confirmed Revenue
+              Gross Collected Revenue
             </span>
             <FaCheckCircle style={{ color: '#059669' }} />
           </div>
           <div className="pms-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-            LKR {Number(totalRevenue).toLocaleString()}
+            {analytics?.currency || 'LKR'} {Number(totalRevenue).toLocaleString()}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
-            {summary.totalConfirmedCount || 0} successfully verified settlements
+            {summary.successfulTransactions || 0} successfully collected payments
           </div>
         </div>
 
         <div style={{ background: '#FFFFFF', padding: '1.5rem', borderRadius: '0.85rem', border: '1px solid #E2E8F0', borderLeft: '4px solid #B68C48', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#B68C48', textTransform: 'uppercase' }}>
-              Net Hospitality Revenue
+              Net Collected Revenue
             </span>
             <FaMoneyBillWave style={{ color: '#B68C48' }} />
           </div>
           <div className="pms-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-            LKR {Number(netRevenue).toLocaleString()}
+            {analytics?.currency || 'LKR'} {Number(netRevenue).toLocaleString()}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
             Gross less authorized refunds
@@ -332,7 +489,7 @@ const FinancialDashboard = () => {
             <FaUndo style={{ color: '#DC2626' }} />
           </div>
           <div className="pms-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#991B1B', marginTop: '0.5rem' }}>
-            LKR {Number(totalRefunds).toLocaleString()}
+            {analytics?.currency || 'LKR'} {Number(totalRefunds).toLocaleString()}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
             {summary.totalRefundedCount || 0} refund transactions
@@ -347,10 +504,10 @@ const FinancialDashboard = () => {
             <FaClock style={{ color: '#D97706' }} />
           </div>
           <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-            LKR {Number(summary.pendingAmount || 0).toLocaleString()}
+            {analytics?.currency || 'LKR'} {Number(summary.pendingExpenses || 0).toLocaleString()}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
-            {summary.pendingCount || 0} pending sessions
+            {summary.pendingExpenseCount || 0} recorded unpaid expenses
           </div>
         </div>
 
@@ -362,12 +519,25 @@ const FinancialDashboard = () => {
             <FaFileInvoiceDollar style={{ color: '#4F46E5' }} />
           </div>
           <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-            LKR {Number(summary.totalOutstandingBalance || 0).toLocaleString()}
+            {analytics?.currency || 'LKR'} {Number(summary.outstandingReceivables || 0).toLocaleString()}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
-            {summary.pendingReservationsCount || 0} Pending · {summary.partialReservationsCount || 0} Partial Stays
+            Issued invoice balances only
           </div>
         </div>
+        {[
+          ['Total invoiced sales', summary.totalSales, '#0891B2'],
+          ['Paid operating expenses', summary.totalPaidExpenses, '#DC2626'],
+          ['Net cash income', summary.netIncome, '#345B4A'],
+          ['Net income margin', `${Number(summary.netIncomeMargin || 0).toFixed(1)}%`, '#4F46E5']
+        ].map(([label, amount, color]) => (
+          <div key={label} style={{ background: '#FFFFFF', padding: '1.5rem', borderRadius: '0.85rem', border: '1px solid #E2E8F0', borderLeft: `4px solid ${color}`, boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
+            <div style={{ fontSize: '0.78rem', fontWeight: 700, color, textTransform: 'uppercase' }}>{label}</div>
+            <div className="pms-kpi-val" style={{ fontSize: '1.65rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
+              {typeof amount === 'string' ? amount : `${analytics?.currency || 'LKR'} ${Number(amount || 0).toLocaleString()}`}
+            </div>
+          </div>
+        ))}
       </div>
 
       {/* Grid: Revenue Breakdown by Purpose & Revenue by Property */}
@@ -378,20 +548,20 @@ const FinancialDashboard = () => {
             Revenue by Service Stream
           </h3>
 
-          {!analytics?.revenueByPurpose || analytics.revenueByPurpose.length === 0 ? (
+          {!analytics?.revenueByDepartment?.length ? (
             <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
               No confirmed revenue recorded in this period.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {analytics.revenueByPurpose.map((item) => {
-                const pct = totalRevenue > 0 ? Math.round((item.revenue / totalRevenue) * 100) : 0;
+              {analytics.revenueByDepartment.map((item) => {
+                const pct = netRevenue > 0 ? Math.round((item.amount / netRevenue) * 100) : 0;
                 return (
-                  <div key={item._id}>
+                  <div key={item.department}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '0.35rem' }}>
-                      <strong style={{ color: '#162E24' }}>{getPurposeLabel(item._id)}</strong>
+                      <strong style={{ color: '#162E24' }}>{item.department}</strong>
                       <span>
-                        Rs. {Number(item.revenue).toLocaleString()} <span style={{ color: '#64748B' }}>({pct}%)</span>
+                        {analytics.currency} {Number(item.amount).toLocaleString()} <span style={{ color: '#64748B' }}>({pct}%)</span>
                       </span>
                     </div>
                     <div style={{ width: '100%', height: '8px', background: '#F1F5F9', borderRadius: '4px', overflow: 'hidden' }}>
@@ -404,108 +574,153 @@ const FinancialDashboard = () => {
           )}
         </div>
 
-        {/* Property Breakdown */}
+        {/* Expense Breakdown */}
         <div style={{ background: '#FFFFFF', borderRadius: '0.75rem', border: '1px solid #E2E8F0', padding: '1.5rem' }}>
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#162E24', margin: '0 0 1.25rem 0' }}>
-            Revenue by Property Location
-          </h3>
-
-          {!analytics?.revenueByProperty || analytics.revenueByProperty.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
-              No property revenue breakdown available.
+          <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#162E24', margin: '0 0 1.25rem 0' }}>Paid Expenses by Category</h3>
+          {analytics?.expensesByCategory?.length ? (
+            <div style={{ height: 280 }}>
+              <Doughnut data={{
+                labels: analytics.expensesByCategory.map((item) => item.category),
+                datasets: [{ data: analytics.expensesByCategory.map((item) => item.amount), backgroundColor: ['#345B4A', '#B68C48', '#DC2626', '#4F46E5', '#0891B2', '#D97706', '#64748B'] }]
+              }} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }} />
             </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {analytics.revenueByProperty.map((item) => {
-                const pct = totalRevenue > 0 ? Math.round((item.revenue / totalRevenue) * 100) : 0;
-                return (
-                  <div key={item._id || item.propertyName}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '0.35rem' }}>
-                      <strong style={{ color: '#162E24' }}>{item.propertyName}</strong>
-                      <span>
-                        Rs. {Number(item.revenue).toLocaleString()} <span style={{ color: '#64748B' }}>({pct}%)</span>
-                      </span>
-                    </div>
-                    <div style={{ width: '100%', height: '8px', background: '#F1F5F9', borderRadius: '4px', overflow: 'hidden' }}>
-                      <div style={{ width: `${pct}%`, height: '100%', background: '#345B4A', borderRadius: '4px' }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          ) : <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>No paid operational expenses recorded.</div>}
         </div>
       </div>
 
       {/* Payment Methods & Timeline */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem' }}>
-        {/* Gateway Payment Methods */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
         <div style={{ background: '#FFFFFF', borderRadius: '0.75rem', border: '1px solid #E2E8F0', padding: '1.5rem' }}>
           <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#162E24', margin: '0 0 1.25rem 0' }}>
-            Reconciled Payment Methods
+            {typeFilter === 'Refund' ? 'Refunds by Payment Method' : 'Gross Collected by Payment Method'}
           </h3>
-
-          {!analytics?.methods || analytics.methods.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
-              No payment methods recorded.
-            </div>
+          {!analytics?.paymentMethods?.length ? (
+            <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>No payment methods recorded.</div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              {analytics.methods.map((m) => (
-                <div key={m._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.85rem', background: '#F8FAFC', borderRadius: '0.5rem', border: '1px solid #E2E8F0' }}>
-                  <span style={{ fontWeight: 600, color: '#1E293B', fontSize: '0.875rem' }}>
-                    {m._id || 'PayHere Online'}
-                  </span>
-                  <div style={{ textAlign: 'right' }}>
-                    <strong style={{ color: '#059669', fontSize: '0.9rem' }}>
-                      Rs. {Number(m.revenue).toLocaleString()}
-                    </strong>
-                    <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
-                      {m.count} settlement{m.count > 1 ? 's' : ''}
-                    </div>
+            <>
+              <div style={{ height: 250 }}>
+                <Doughnut data={{
+                  labels: analytics.paymentMethods.map((item) => item.method),
+                  datasets: [{ data: analytics.paymentMethods.map((item) => item.amount), backgroundColor: ['#345B4A', '#B68C48', '#DC2626', '#4F46E5', '#0891B2', '#D97706', '#64748B'] }]
+                }} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }} />
+              </div>
+              <div style={{ display: 'grid', gap: '0.5rem', marginTop: '1rem' }}>
+                {analytics.paymentMethods.map((item) => (
+                  <div key={item.method} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #E2E8F0', padding: '0.5rem 0' }}>
+                    <span>{item.method} ({item.count})</span>
+                    <strong>{analytics.currency} {Number(item.amount).toLocaleString()}</strong>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
-        {/* Daily Timeline */}
         <div style={{ background: '#FFFFFF', borderRadius: '0.75rem', border: '1px solid #E2E8F0', padding: '1.5rem' }}>
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#162E24', margin: '0 0 1.25rem 0' }}>
-            Daily Revenue Settlement Log
-          </h3>
-
-          {!analytics?.timeline || analytics.timeline.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
-              No timeline settlements recorded in this period.
-            </div>
+          <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#162E24', margin: '0 0 1.25rem 0' }}>Daily Revenue Settlement Log</h3>
+          {!trends.length ? (
+            <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>No timeline settlements recorded in this period.</div>
           ) : (
-            <div style={{ maxHeight: '240px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid #E2E8F0', color: '#64748B', textAlign: 'left' }}>
-                    <th style={{ padding: '0.5rem' }}>Date</th>
-                    <th style={{ padding: '0.5rem', textAlign: 'center' }}>Transactions</th>
-                    <th style={{ padding: '0.5rem', textAlign: 'right' }}>Gross Settlement</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {analytics.timeline.map((t) => (
-                    <tr key={t._id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                      <td style={{ padding: '0.5rem', fontWeight: 500 }}>{t._id}</td>
-                      <td style={{ padding: '0.5rem', textAlign: 'center' }}>{t.count}</td>
-                      <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 700, color: '#162E24' }}>
-                        Rs. {Number(t.revenue).toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div style={{ height: 280 }}>
+              <Line data={{
+                labels: trendLabels,
+                datasets: [
+                  { label: 'Net collected revenue', data: trends.map((item) => item.revenue), borderColor: '#059669', tension: 0.25 },
+                  { label: 'Paid expenses', data: trends.map((item) => item.expenses), borderColor: '#DC2626', tension: 0.25 },
+                  { label: 'Net cash income', data: trends.map((item) => item.netIncome), borderColor: '#4F46E5', tension: 0.25 }
+                ]
+              }} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }} />
             </div>
           )}
         </div>
       </div>
+
+      <section style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '0.75rem', padding: '1.5rem', marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+          <h2 style={{ color: '#162E24', fontSize: '1.1rem', margin: 0 }}>Recent financial transactions</h2>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            Payment method for expense settlement
+            <select value={expensePayMethod} onChange={(event) => setExpensePayMethod(event.target.value)}>
+              {['Cash', 'Card', 'Bank Transfer', 'PayHere', 'Other'].map((method) => <option key={method}>{method}</option>)}
+            </select>
+          </label>
+        </div>
+        {loading ? <p>Loading transactions…</p> : transactions.length === 0 ? <p>No financial activity for this period.</p> : (
+          <div style={{ overflowX: 'auto', marginTop: '1rem' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 850, fontSize: '0.85rem' }}>
+              <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid #E2E8F0' }}>
+                {['Reference', 'Date', 'Type', 'Department', 'Description', 'Method', 'Amount', 'Status', 'Action'].map((column) =>
+                  <th key={column} style={{ padding: '0.65rem' }}>{column}</th>
+                )}
+              </tr></thead>
+              <tbody>
+                {transactions.map((row) => (
+                  <tr key={row.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                    <td style={{ padding: '0.65rem' }}>{row.reference || '—'}</td>
+                    <td style={{ padding: '0.65rem' }}>{row.date ? propertyDateFormatter.format(new Date(row.date)) : '—'}</td>
+                    <td style={{ padding: '0.65rem' }}>{row.type}</td>
+                    <td style={{ padding: '0.65rem' }}>{row.department}</td>
+                    <td style={{ padding: '0.65rem' }}>{row.description}</td>
+                    <td style={{ padding: '0.65rem' }}>{row.paymentMethod || '—'}</td>
+                    <td style={{ padding: '0.65rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {row.type === 'Refund' ? '−' : ''}{row.currency} {Number(row.amount || 0).toLocaleString()}
+                    </td>
+                    <td style={{ padding: '0.65rem' }}>{row.status}</td>
+                    <td style={{ padding: '0.65rem' }}>
+                      {row.type === 'Expense' && row.status === 'Pending' && (
+                        <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <button className="btn btn-sm btn-outline-secondary" type="button" onClick={() => editExpense(row.id)}>Edit</button>
+                          <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => markExpensePaid(row.id)}>Mark paid</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {transactionPagination && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
+            <span>Page {transactionPagination.page} of {transactionPagination.pages} · {transactionPagination.total} matching records</span>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button type="button" className="btn btn-sm btn-outline-secondary" disabled={transactionPage <= 1} onClick={() => setTransactionPage((current) => current - 1)}>Previous</button>
+              <button type="button" className="btn btn-sm btn-outline-secondary" disabled={transactionPage >= transactionPagination.pages} onClick={() => setTransactionPage((current) => current + 1)}>Next</button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {expenseModal && (
+        <div role="dialog" aria-modal="true" aria-labelledby="financial-expense-title" style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, .45)', zIndex: 1200, display: 'grid', placeItems: 'center', padding: '1rem' }}>
+          <form onSubmit={saveExpense} style={{ width: 'min(640px, 100%)', maxHeight: '90vh', overflowY: 'auto', background: '#FFFFFF', borderRadius: '0.75rem', padding: '1.5rem', display: 'grid', gap: '0.75rem' }}>
+            <h2 id="financial-expense-title" style={{ margin: 0 }}>{editingExpenseId ? 'Edit operating expense' : 'Record operating expense'}</h2>
+            <p style={{ margin: 0, color: '#64748B' }}>New expenses are recorded as pending. Mark them paid only after settlement.</p>
+            <label>Title<input required maxLength="160" value={expenseForm.title} onChange={(event) => setExpenseForm({ ...expenseForm, title: event.target.value })} /></label>
+            <label>Description<textarea maxLength="2000" value={expenseForm.description} onChange={(event) => setExpenseForm({ ...expenseForm, description: event.target.value })} /></label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <label>Category<select value={expenseForm.category} onChange={(event) => setExpenseForm({ ...expenseForm, category: event.target.value })}>
+                {['Staff', 'Food & Beverage', 'Maintenance', 'Housekeeping', 'Utilities', 'Marketing', 'Event Operations', 'Equipment & Inventory', 'Other'].map((value) => <option key={value}>{value}</option>)}
+              </select></label>
+              <label>Department<select value={expenseForm.department} onChange={(event) => setExpenseForm({ ...expenseForm, department: event.target.value })}>
+                {['Rooms', 'Events', 'Restaurant', 'Offers', 'Administration', 'Shared', 'Other'].map((value) => <option key={value}>{value}</option>)}
+              </select></label>
+              <label>Quantity<input required type="number" min="0.0001" step="any" value={expenseForm.quantity} onChange={(event) => setExpenseForm({ ...expenseForm, quantity: event.target.value })} /></label>
+              <label>Unit cost<input required type="number" min="0" step="0.01" value={expenseForm.unitCost} onChange={(event) => setExpenseForm({ ...expenseForm, unitCost: event.target.value })} /></label>
+              <label>Expense date<input required type="date" value={expenseForm.expenseDate} onChange={(event) => setExpenseForm({ ...expenseForm, expenseDate: event.target.value })} /></label>
+              <label>Supplier<input maxLength="160" value={expenseForm.supplier} onChange={(event) => setExpenseForm({ ...expenseForm, supplier: event.target.value })} /></label>
+              <label>Receipt reference<input maxLength="160" value={expenseForm.receiptReference} onChange={(event) => setExpenseForm({ ...expenseForm, receiptReference: event.target.value })} /></label>
+            </div>
+            <p style={{ margin: 0, color: '#64748B' }}>
+              Estimated amount: {analytics?.currency || 'LKR'} {((Number(expenseForm.quantity) || 0) * (Number(expenseForm.unitCost) || 0)).toLocaleString()} · final amount is calculated by the server.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button type="button" className="btn btn-outline-secondary" onClick={() => { setExpenseModal(false); setEditingExpenseId(null); }}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={savingExpense}>{savingExpense ? 'Saving…' : editingExpenseId ? 'Save changes' : 'Save expense'}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

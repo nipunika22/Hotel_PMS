@@ -47,7 +47,9 @@ const Invoices = () => {
       inv.invoiceNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       inv.guest?.firstName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       inv.guest?.lastName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inv.reservation?.reservationNumber?.toLowerCase().includes(searchTerm.toLowerCase());
+      inv.eventSnapshot?.customerName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      inv.reservation?.reservationNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      inv.eventSnapshot?.confirmationNumber?.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || inv.paymentStatus === statusFilter;
     const matchesInvoiceStatus = invoiceStatusFilter === 'all' || inv.status === invoiceStatusFilter;
     const invoiceDay = inv.invoiceDate && !Number.isNaN(new Date(inv.invoiceDate).getTime())
@@ -127,7 +129,7 @@ const Invoices = () => {
           <EmptyState 
             icon={FaFileInvoiceDollar}
             title="No invoices found"
-            message={hasActiveFilters ? "Try adjusting your search or filters." : "Invoices are generated when guests check out."}
+            message={hasActiveFilters ? "Try adjusting your search or filters." : "Invoices are generated when guests check out or event bills are paid."}
           />
         ) : (
           <div className="card invoice-list-table-card">
@@ -155,11 +157,11 @@ const Invoices = () => {
                       <td><strong className="invoice-number-cell">{invoice.invoiceNumber}</strong></td>
                       <td>
                         <div style={{ fontWeight: 500 }}>
-                          {invoice.guest?.firstName} {invoice.guest?.lastName}
+                          {invoice.eventSnapshot?.customerName || `${invoice.guest?.firstName || ''} ${invoice.guest?.lastName || ''}`.trim()}
                         </div>
-                        <div className="table-cell-sub">{invoice.guest?.phone}</div>
+                        <div className="table-cell-sub">{invoice.eventSnapshot?.phone || invoice.guest?.phone}</div>
                       </td>
-                      <td>{invoice.reservation?.reservationNumber || '—'}</td>
+                      <td>{invoice.eventSnapshot?.confirmationNumber || invoice.reservation?.reservationNumber || '—'}</td>
                       <td>{format(new Date(invoice.invoiceDate), 'MMM dd, yyyy')}</td>
                       <td className="invoice-money-cell">{formatLkr(invoice.subtotal)}</td>
                       <td className="invoice-money-cell">{formatLkr(invoice.taxAmount)}</td>

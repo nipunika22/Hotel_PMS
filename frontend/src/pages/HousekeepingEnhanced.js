@@ -98,7 +98,10 @@ const HousekeepingEnhanced = () => {
 
   // Handlers
   const handleStartTask = async (room, task = null) => {
-    if (!window.confirm(`Start cleaning Room #${room.roomNumber}?`)) return;
+    const locationLabel = task?.venueName
+      ? `venue ${task.venueName}`
+      : `Room #${room?.roomNumber || 'unknown'}`;
+    if (!window.confirm(`Start cleaning ${locationLabel}?`)) return;
     setSubmitting(true);
     try {
       const cleaningTask = task || (await housekeepingAPI.createTask({
@@ -106,7 +109,7 @@ const HousekeepingEnhanced = () => {
         taskType: 'Daily Cleaning'
       })).data;
       await housekeepingAPI.startTask(cleaningTask._id);
-      toast.success(`Cleaning started for Room #${room.roomNumber}`);
+      toast.success(`Cleaning started for ${locationLabel}`);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to start cleaning');
     } finally {
@@ -142,7 +145,9 @@ const HousekeepingEnhanced = () => {
         }];
       }
       await housekeepingAPI.completeTask(selectedTask._id, payload);
-      toast.success('Cleaning completed. Room is awaiting inspection.');
+      toast.success(selectedTask.eventBooking
+        ? 'Venue cleaning completed.'
+        : 'Cleaning completed. Room is awaiting inspection.');
       setShowCompleteModal(false);
       setSelectedTask(null);
       fetchData();
@@ -257,6 +262,25 @@ const HousekeepingEnhanced = () => {
   };
 
   const renderCleaningActions = (room, task) => {
+    if (task?.cleaningLocationType === 'EVENT_VENUE' || task?.eventBooking) {
+      const assignee = task.assignedTo?._id || task.assignedTo;
+      if (!isSupervisor && assignee && String(assignee) !== String(user?._id || user?.id)) return null;
+      if (canStartTask(task)) {
+        return (
+          <button className="btn btn-sm btn-info" onClick={() => handleStartTask(null, task)} disabled={loading || submitting}>
+            <FaPlay /> Start Cleaning
+          </button>
+        );
+      }
+      if (task.status === 'In Progress') {
+        return (
+          <button className="btn btn-sm btn-success" onClick={() => handleOpenCompleteModal(task)} disabled={loading || submitting}>
+            <FaCheck /> Complete Cleaning
+          </button>
+        );
+      }
+      return null;
+    }
     if (!canProcessRoom(room)) return null;
     if (!task) {
       if (!canManage || (room.status !== 'Cleaning' && !['Dirty', 'Pickup'].includes(room.cleaningStatus))) return null;
@@ -296,7 +320,7 @@ const HousekeepingEnhanced = () => {
 
   const visibleTasks = tasks.filter(task =>
     (filterStatus === 'All' || task.displayStatus === filterStatus) &&
-    String(task.room?.roomNumber || '').toLowerCase().includes(filterRoom.trim().toLowerCase())
+    `${task.room?.roomNumber || ''} ${task.venueName || ''}`.toLowerCase().includes(filterRoom.trim().toLowerCase())
   );
 
   // Stats calculation
@@ -435,10 +459,10 @@ const HousekeepingEnhanced = () => {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <span style={{ fontSize: '0.875rem', fontWeight: 600 }}>Room:</span>
+              <span style={{ fontSize: '0.875rem', fontWeight: 600 }}>Room / Venue:</span>
               <input 
                 type="text"
-                placeholder="Search Room #"
+                placeholder="Search room or venue"
                 className="form-control"
                 style={{ width: '130px' }}
                 value={filterRoom}
@@ -472,7 +496,7 @@ const HousekeepingEnhanced = () => {
             <table className="table">
               <thead>
                 <tr>
-                  <th>Room</th>
+                  <th>Room / Venue</th>
                   <th>Type</th>
                   <th>Floor</th>
                   <th>Operational Status</th>
@@ -544,16 +568,31 @@ const HousekeepingEnhanced = () => {
                     const roomNumber = task.room?.roomNumber || 'N/A';
                     const roomStatus = task.room?.status;
                     const cleaningStatus = task.room?.cleaningStatus;
+                    const isEventVenueTask = task.cleaningLocationType === 'EVENT_VENUE' || !!task.eventBooking;
 
                     return (
                       <tr key={task._id}>
                         <td>
-                          <strong>#{roomNumber}</strong>
-                          <div>{task.room?.roomType}</div>
-                          <div style={{ fontSize: '0.75rem', marginTop: '2px' }}>
-                            <StatusBadge status={roomStatus} />{' '}
-                            <StatusBadge status={cleaningStatus} />
-                          </div>
+                          {isEventVenueTask ? (
+                            <>
+                              <strong>{task.venueName || task.venue?.name || 'Event venue'}</strong>
+                              <div style={{ fontSize: '0.75rem', marginTop: '2px' }}>
+                                {task.eventBooking?.confirmationNumber} · {task.eventBooking?.eventType}
+                              </div>
+                              <div style={{ fontSize: '0.75rem' }}>
+                                {task.eventDate} {task.eventEndTime ? `· Ends ${task.eventEndTime}` : ''}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <strong>#{roomNumber}</strong>
+                              <div>{task.room?.roomType}</div>
+                              <div style={{ fontSize: '0.75rem', marginTop: '2px' }}>
+                                <StatusBadge status={roomStatus} />{' '}
+                                <StatusBadge status={cleaningStatus} />
+                              </div>
+                            </>
+                          )}
                         </td>
                         <td>
                           <strong>{task.taskType}</strong>
@@ -619,8 +658,7 @@ const HousekeepingEnhanced = () => {
                         </td>
                         <td>
                           <div className="table-actions">
-                            {task.isCurrent &&
-                              renderCleaningActions(task.room, task)}
+                            {task.isCurrent && renderCleaningActions(task.room, task)}
                           </div>
                         </td>
                       </tr>
@@ -640,10 +678,12 @@ const HousekeepingEnhanced = () => {
             <div className="modal-header">
               <div>
                 <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <FaCheck style={{ color: 'var(--color-success)' }} /> Complete Room Cleaning
+                  <FaCheck style={{ color: 'var(--color-success)' }} /> Complete {selectedTask.eventBooking ? 'Venue' : 'Room'} Cleaning
                 </h3>
                 <p className="modal-description">
-                  Confirm cleaning is complete for Room #{selectedTask.room?.roomNumber}. A supervisor must inspect the room before it can be released.
+                  {selectedTask.eventBooking
+                    ? `Confirm cleaning is complete for ${selectedTask.venueName || selectedTask.venue?.name || 'the event venue'}.`
+                    : `Confirm cleaning is complete for Room #${selectedTask.room?.roomNumber}. A supervisor must inspect the room before it can be released.`}
                 </p>
               </div>
               <button className="modal-close" onClick={() => setShowCompleteModal(false)} aria-label="Close">
@@ -663,7 +703,8 @@ const HousekeepingEnhanced = () => {
                 />
               </div>
 
-              <div style={{ marginTop: 'var(--space-4)', padding: 'var(--space-3)', background: 'var(--bg-muted, #f8f9fa)', borderRadius: '6px' }}>
+              {!selectedTask.eventBooking && (
+                <div style={{ marginTop: 'var(--space-4)', padding: 'var(--space-3)', background: 'var(--bg-muted, #f8f9fa)', borderRadius: '6px' }}>
                 <h4 style={{ fontSize: '0.9rem', marginBottom: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <FaBox style={{ color: 'var(--color-warning)' }} /> Lost & Found Item (Optional)
                 </h4>
@@ -701,7 +742,8 @@ const HousekeepingEnhanced = () => {
                     </div>
                   </>
                 )}
-              </div>
+                </div>
+              )}
             </div>
 
             <div className="modal-footer">

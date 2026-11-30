@@ -2,6 +2,7 @@
 const EventVenue = require("../models/EventVenue");
 const Event = require("../models/Event");
 const EventBooking = require("../models/EventBooking");
+const HousekeepingTask = require("../models/HousekeepingTask");
 const mongoose = require("mongoose");
 const { runWithOptionalTransaction } = require("../utils/transactionHelper");
 
@@ -105,6 +106,32 @@ async function checkVenueConflict({ propertyId, venueId, date, startTime, endTim
         customerName: conflictingBooking.customerName
       }
     };
+  }
+
+  const requestedStart = new Date(`${date}T${startTime}:00`);
+  const requestedEnd = new Date(`${date}T${endTime}:00`);
+  if (!Number.isNaN(requestedStart.getTime()) && !Number.isNaN(requestedEnd.getTime())) {
+    const cleaningTaskQuery = HousekeepingTask.findOne({
+      property: propertyId,
+      venue: venueId,
+      cleaningLocationType: "EVENT_VENUE",
+      status: { $in: ["Pending", "Assigned", "In Progress", "Needs Recleaning"] },
+      cleaningStartsAt: { $lt: requestedEnd },
+      cleaningEndsAt: { $gt: requestedStart }
+    }).select("venueName eventDate eventEndTime cleaningEndsAt");
+    if (session) cleaningTaskQuery.session(session);
+    const cleaningTask = await cleaningTaskQuery;
+    if (cleaningTask) {
+      return {
+        hasConflict: true,
+        conflictingCleaningTask: {
+          venueName: cleaningTask.venueName,
+          date: cleaningTask.eventDate,
+          eventEndTime: cleaningTask.eventEndTime,
+          cleaningEndsAt: cleaningTask.cleaningEndsAt
+        }
+      };
+    }
   }
 
   return { hasConflict: false };

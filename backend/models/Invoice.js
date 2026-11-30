@@ -1,6 +1,43 @@
 // backend/models/Invoice.js
 const mongoose = require("mongoose");
 
+const eventInvoiceLineSchema = new mongoose.Schema({
+  description: { type: String, trim: true, required: true },
+  quantity: { type: Number, min: 0 },
+  unitPrice: { type: Number, min: 0 },
+  amount: { type: Number, min: 0, required: true }
+}, { _id: false });
+
+const eventInvoiceSnapshotSchema = new mongoose.Schema({
+  confirmationNumber: String,
+  customerName: String,
+  email: String,
+  phone: String,
+  eventType: String,
+  venueName: String,
+  venueLocation: String,
+  eventDate: String,
+  startTime: String,
+  endTime: String,
+  actualGuestCount: Number,
+  foodPackageName: String,
+  foodPackageDescription: String,
+  foodPackageItems: [String],
+  foodPricePerPerson: Number,
+  venueRentalFee: Number,
+  foodCost: Number,
+  additionalServices: [eventInvoiceLineSchema],
+  additionalExpenses: [eventInvoiceLineSchema],
+  paymentMethod: String,
+  paymentReference: String,
+  paymentDate: Date,
+  propertyName: String,
+  propertyAddress: String,
+  propertyPhone: String,
+  propertyEmail: String,
+  propertyLogo: String
+}, { _id: false });
+
 const invoiceSchema = new mongoose.Schema({
   property: {
     type: mongoose.Schema.Types.ObjectId,
@@ -14,13 +51,18 @@ const invoiceSchema = new mongoose.Schema({
   },
   reservation: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: "Reservation",
-    required: true
+    ref: "Reservation"
+  },
+  eventBooking: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "EventBooking"
+  },
+  eventSnapshot: {
+    type: eventInvoiceSnapshotSchema
   },
   guest: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: "Guest",
-    required: true
+    ref: "Guest"
   },
   invoiceDate: {
     type: Date,
@@ -29,15 +71,15 @@ const invoiceSchema = new mongoose.Schema({
   },
   checkInDate: {
     type: Date,
-    required: true
+    required: false
   },
   checkOutDate: {
     type: Date,
-    required: true
+    required: false
   },
   numberOfNights: {
     type: Number,
-    required: true
+    required: false
   },
   roomCharges: {
     type: Number,
@@ -157,15 +199,17 @@ const invoiceSchema = new mongoose.Schema({
   }
 });
 
-// Generate invoice number before saving
-invoiceSchema.pre("save", async function(next) {
+invoiceSchema.pre("validate", async function() {
   if (this.isNew && !this.invoiceNumber) {
-    const count = await mongoose.model("Invoice").countDocuments();
+    const count = await this.constructor.countDocuments();
     const date = new Date();
     const year = date.getFullYear().toString().slice(-2);
     const month = (date.getMonth() + 1).toString().padStart(2, '0');
     this.invoiceNumber = `INV${year}${month}${(count + 1).toString().padStart(5, '0')}`;
   }
+});
+
+invoiceSchema.pre("save", function(next) {
   this.updatedAt = Date.now();
   next();
 });
@@ -173,5 +217,6 @@ invoiceSchema.pre("save", async function(next) {
 // Property-scoped indexes for billing and accounting queries
 invoiceSchema.index({ property: 1, paymentStatus: 1, invoiceDate: 1 });
 invoiceSchema.index({ property: 1, reservation: 1 });
+invoiceSchema.index({ eventBooking: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model("Invoice", invoiceSchema);

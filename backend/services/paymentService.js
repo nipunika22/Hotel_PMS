@@ -6,6 +6,7 @@ const Booking = require("../models/Booking");
 const Invoice = require("../models/Invoice");
 const Guest = require("../models/Guest");
 const User = require("../models/User");
+const EventBooking = require("../models/EventBooking");
 const { runWithOptionalTransaction, withRoomLock } = require("../utils/transactionHelper");
 const { getActivePropertyId } = require("../middleware/propertyContext");
 
@@ -90,6 +91,117 @@ async function getInvoicePaidAmount(invoice, session = null) {
     Number(invoice.totalPaid ?? invoice.advancePaid ?? 0),
     ledgerPaid + embeddedPaid
   );
+}
+
+async function recordEventPayment({
+  eventBookingId,
+  amount,
+  paymentMethod,
+  transactionReference,
+  notes,
+  receivedBy,
+  paymentDate,
+  propertyId
+}) {
+  const paymentAmount = Number(amount);
+  if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+    throw Object.assign(new Error("Payment amount must be greater than zero"), { statusCode: 400 });
+  }
+  const normalizedMethod = normalizePaymentMethod(paymentMethod);
+  if (!["Cash", "Card", "Bank Transfer"].includes(normalizedMethod)) {
+    throw Object.assign(new Error("Payment method must be Cash, Card, or Bank Transfer"), { statusCode: 400 });
+  }
+  const parsedPaymentDate = paymentDate ? new Date(paymentDate) : new Date();
+  if (Number.isNaN(parsedPaymentDate.getTime())) {
+    throw Object.assign(new Error("Payment date is invalid"), { statusCode: 400 });
+  }
+  const idempotencyKey = `event-booking-${eventBookingId}-full-payment`;
+
+  return withRoomLock(eventBookingId, () => runWithOptionalTransaction(async (session) => {
+    const bookingQuery = EventBooking.findById(eventBookingId);
+    if (session) bookingQuery.session(session);
+    const booking = await bookingQuery;
+    if (!booking || (propertyId && String(booking.property) !== String(propertyId))) {
+      throw Object.assign(new Error("Event booking not found"), { statusCode: 404 });
+    }
+
+    const existingQuery = Payment.findOne({ idempotencyKey });
+    if (session) existingQuery.session(session);
+    const existing = await existingQuery;
+    if (existing) {
+      if (String(existing.eventBooking) !== String(booking._id)) {
+        throw Object.assign(new Error("Event payment idempotency conflict"), { statusCode: 409 });
+      }
+      if (existing.paymentStatus === "completed") {
+        return { payment: existing, booking, isIdempotentReplay: true };
+      }
+      throw Object.assign(new Error("A payment record already exists for this event booking"), { statusCode: 409 });
+    }
+
+    if (booking.status !== "COMPLETED" || booking.billingStatus !== "FINALIZED" || !Number.isFinite(booking.finalPrice)) {
+      throw Object.assign(new Error("The event bill must be finalized after the event before payment"), { statusCode: 400 });
+    }
+    if (["CANCELLED", "REJECTED"].includes(booking.status)) {
+      throw Object.assign(new Error("Payments cannot be recorded for cancelled or rejected events"), { statusCode: 400 });
+    }
+
+    const paymentsQuery = Payment.find({
+      eventBooking: booking._id,
+      paymentStatus: { $in: ["completed", "partially_refunded"] }
+    }).select("amount refundAmount");
+    if (session) paymentsQuery.session(session);
+    const payments = await paymentsQuery;
+    const paidAmount = payments.reduce((sum, payment) => (
+      sum + Math.max(0, Number(payment.amount || 0) - Number(payment.refundAmount || 0))
+    ), 0);
+    const outstandingBalance = Math.max(0, Number(booking.finalPrice) - paidAmount);
+    if (outstandingBalance <= 0) {
+      throw Object.assign(new Error("This event bill has already been paid"), { statusCode: 409 });
+    }
+    if (Math.abs(paymentAmount - outstandingBalance) > 0.01) {
+      throw Object.assign(new Error(`Full outstanding balance of ${booking.currency || "LKR"} ${outstandingBalance.toLocaleString()} is required`), { statusCode: 400 });
+    }
+
+    const payment = new Payment({
+      property: booking.property,
+      user: booking.user || receivedBy,
+      purpose: "event_booking",
+      eventBooking: booking._id,
+      amount: outstandingBalance,
+      currency: booking.currency || "LKR",
+      paymentMethod: normalizedMethod,
+      paymentStatus: "completed",
+      gateway: "none",
+      gatewayMethod: normalizedMethod,
+      paymentDate: parsedPaymentDate,
+      confirmedAt: new Date(),
+      transactionId: transactionReference?.trim() || undefined,
+      idempotencyKey,
+      notes: notes?.trim() || "",
+      auditLog: [{
+        action: "EVENT_MANUAL_PAYMENT_RECORDED",
+        performedBy: receivedBy,
+        timestamp: new Date(),
+        notes: notes?.trim() || `Full event bill received by ${normalizedMethod}`,
+        metadata: { recordedBy: String(receivedBy), amount: outstandingBalance, method: normalizedMethod }
+      }]
+    });
+    await payment.save({ session });
+
+    booking.paidAmount = paidAmount + outstandingBalance;
+    booking.paymentStatus = "PAID";
+    booking.paymentMethod = normalizedMethod;
+    booking.paidAt = parsedPaymentDate;
+    booking.auditLog.push({
+      action: "EVENT_PAYMENT_RECORDED",
+      performedBy: receivedBy,
+      timestamp: new Date(),
+      notes: `Full payment of ${booking.currency || "LKR"} ${outstandingBalance.toLocaleString()} recorded (${payment.paymentReference})`
+    });
+    await booking.save({ session });
+
+    return { payment, booking, isIdempotentReplay: false };
+  }));
 }
 
 /**
@@ -453,5 +565,6 @@ module.exports = {
   getReservationFinancials,
   getInvoicePaidAmount,
   recordPayment,
+  recordEventPayment,
   getReservationPayments
 };

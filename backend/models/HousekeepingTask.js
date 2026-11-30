@@ -9,8 +9,36 @@ const housekeepingTaskSchema = new mongoose.Schema({
   },
   room: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: "Room",
-    required: true
+    ref: "Room"
+  },
+  cleaningLocationType: {
+    type: String,
+    enum: ["ROOM", "EVENT_VENUE"],
+    default: "ROOM"
+  },
+  eventBooking: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "EventBooking"
+  },
+  venue: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "EventVenue"
+  },
+  venueName: {
+    type: String,
+    trim: true
+  },
+  eventDate: {
+    type: String
+  },
+  eventEndTime: {
+    type: String
+  },
+  cleaningStartsAt: {
+    type: Date
+  },
+  cleaningEndsAt: {
+    type: Date
   },
   reservation: {
     type: mongoose.Schema.Types.ObjectId,
@@ -24,7 +52,8 @@ const housekeepingTaskSchema = new mongoose.Schema({
       "Deep Cleaning",
       "Touch-up",
       "Inspection",
-      "Maintenance Cleaning"
+      "Maintenance Cleaning",
+      "Event Venue Cleaning"
     ],
     default: "Check-out Cleaning"
   },
@@ -99,6 +128,12 @@ const housekeepingTaskSchema = new mongoose.Schema({
 });
 
 housekeepingTaskSchema.pre("save", function(next) {
+  if (!this.room && !this.eventBooking) {
+    return next(new Error("Housekeeping task must be linked to a room or event booking"));
+  }
+  if (this.eventBooking && !this.venue) {
+    return next(new Error("Event venue cleaning tasks must include a venue"));
+  }
   this.updatedAt = Date.now();
   next();
 });
@@ -106,5 +141,6 @@ housekeepingTaskSchema.pre("save", function(next) {
 // Property-scoped indexes for task queues
 housekeepingTaskSchema.index({ property: 1, status: 1, priority: 1 });
 housekeepingTaskSchema.index({ property: 1, room: 1 });
+housekeepingTaskSchema.index({ eventBooking: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model("HousekeepingTask", housekeepingTaskSchema);

@@ -3,6 +3,8 @@ const HousekeepingTask = require("../models/HousekeepingTask");
 const Room = require("../models/Room");
 const User = require("../models/User");
 const Reservation = require("../models/Reservation");
+const EventBooking = require("../models/EventBooking");
+const EventVenue = require("../models/EventVenue");
 const { runWithOptionalTransaction, withRoomLock } = require("../utils/transactionHelper");
 const { syncFromHousekeepingTask } = require("./lostItemService");
 const { findCheckedInLegacyBooking } = require("./availabilityService");
@@ -188,6 +190,87 @@ async function createManualTask(roomFilter, options) {
   }));
 }
 
+async function createEventVenueCleaningTask(eventBookingId, userId, propertyId) {
+  return runWithOptionalTransaction(async (session) => {
+    const bookingQuery = EventBooking.findOne({
+      _id: eventBookingId,
+      property: propertyId,
+      status: "COMPLETED",
+      billingStatus: "FINALIZED",
+      paymentStatus: "PAID"
+    });
+    if (session) bookingQuery.session(session);
+    const booking = await bookingQuery;
+    if (!booking) throw workflowError("A paid, completed event is required for venue cleaning", 409);
+
+    const existingQuery = HousekeepingTask.findOne({ eventBooking: booking._id });
+    if (session) existingQuery.session(session);
+    const existing = await existingQuery;
+    if (existing) {
+      booking.housekeepingTask = existing._id;
+      booking.housekeepingStatus = existing.status === "Assigned"
+        ? "ASSIGNED"
+        : existing.status === "In Progress"
+          ? "IN_PROGRESS"
+          : existing.status === "Completed" || existing.status === "Inspected"
+            ? "COMPLETED"
+            : "PENDING";
+      await booking.save({ session });
+      const populated = HousekeepingTask.findById(existing._id).populate(taskPopulate);
+      if (session) populated.session(session);
+      return populated;
+    }
+
+    let venue = null;
+    if (booking.venue) {
+      const venueQuery = EventVenue.findOne({
+          _id: booking.venue,
+          property: booking.property
+        }).select("name location");
+      if (session) venueQuery.session(session);
+      venue = await venueQuery;
+    }
+    if (!venue) throw workflowError("The event venue could not be found for housekeeping", 409);
+
+    const eventEnd = new Date(`${booking.date}T${booking.endTime}:00`);
+    if (Number.isNaN(eventEnd.getTime())) throw workflowError("The event end time is invalid", 400);
+    const cleaningEndsAt = new Date(eventEnd.getTime() + 4 * 60 * 60 * 1000);
+    const task = new HousekeepingTask({
+      property: booking.property,
+      cleaningLocationType: "EVENT_VENUE",
+      eventBooking: booking._id,
+      venue: venue._id,
+      venueName: booking.venueName || venue.name,
+      eventDate: booking.date,
+      eventEndTime: booking.endTime,
+      cleaningStartsAt: eventEnd,
+      cleaningEndsAt,
+      taskType: "Event Venue Cleaning",
+      status: "Pending",
+      priority: "High",
+      notes: `Prepare ${booking.venueName || venue.name} after event ${booking.confirmationNumber}.`,
+      createdBy: userId,
+      auditLog: [{
+        action: "TASK_CREATED",
+        performedBy: userId,
+        details: `Post-event cleaning for ${booking.confirmationNumber}`
+      }]
+    });
+    await task.save({ session });
+    booking.housekeepingTask = task._id;
+    booking.housekeepingStatus = "PENDING";
+    await booking.save({ session });
+    const populated = HousekeepingTask.findById(task._id).populate(taskPopulate);
+    if (session) populated.session(session);
+    return populated;
+  }).catch(async (error) => {
+    if (error.code !== 11000) throw error;
+    const duplicate = await HousekeepingTask.findOne({ eventBooking: eventBookingId }).populate(taskPopulate);
+    if (!duplicate) throw error;
+    return duplicate;
+  });
+}
+
 function needsCleaning(room) {
   return room.status === "Cleaning" || ["Dirty", "Pickup"].includes(room.cleaningStatus);
 }
@@ -245,6 +328,8 @@ async function syncCleaningTasks(propertyId, userId) {
 
 const taskPopulate = [
   { path: "room", select: "roomNumber roomType floor status cleaningStatus" },
+  { path: "venue", select: "name location" },
+  { path: "eventBooking", select: "confirmationNumber eventType date startTime endTime" },
   { path: "assignedTo", select: "name email role phone" },
   { path: "inspectedBy", select: "name email role" },
   {
@@ -255,8 +340,34 @@ const taskPopulate = [
 ];
 
 async function updateCleaningTask(taskId, propertyId, update) {
-  const roomId = (await HousekeepingTask.findById(taskId).select("room").lean())?.room;
-  if (!roomId) throw workflowError("Housekeeping task not found", 404);
+  const taskInfo = await HousekeepingTask.findById(taskId).select("room eventBooking").lean();
+  if (!taskInfo) throw workflowError("Housekeeping task not found", 404);
+
+  if (!taskInfo.room && taskInfo.eventBooking) {
+    return runWithOptionalTransaction(async (session) => {
+      const taskQuery = HousekeepingTask.findOne({
+        _id: taskId,
+        eventBooking: taskInfo.eventBooking,
+        ...(propertyId ? { property: propertyId } : {})
+      });
+      if (session) taskQuery.session(session);
+      const task = await taskQuery;
+      if (!task) throw workflowError("Housekeeping task not found", 404);
+      const bookingQuery = EventBooking.findOne({
+        _id: task.eventBooking,
+        property: task.property
+      });
+      if (session) bookingQuery.session(session);
+      const booking = await bookingQuery;
+      if (!booking) throw workflowError("Event venue cleaning task not found", 404);
+      await update(task, null, session, booking);
+      const refreshed = HousekeepingTask.findById(taskId).populate(taskPopulate);
+      if (session) refreshed.session(session);
+      return refreshed;
+    });
+  }
+  if (!taskInfo.room) throw workflowError("Housekeeping task not found", 404);
+  const roomId = taskInfo.room;
 
   return withRoomLock(roomId, () => runWithOptionalTransaction(async (session) => {
     const room = await Room.findOne({
@@ -266,9 +377,11 @@ async function updateCleaningTask(taskId, propertyId, update) {
     if (!room) throw workflowError("Housekeeping task not found", 404);
     const task = await HousekeepingTask.findById(taskId).session(session);
     if (!task) throw workflowError("Housekeeping task not found", 404);
-    await update(task, room, session);
+    await update(task, room, session, null);
 
-    return HousekeepingTask.findById(taskId).session(session).populate(taskPopulate);
+    const refreshed = HousekeepingTask.findById(taskId).populate(taskPopulate);
+    if (session) refreshed.session(session);
+    return refreshed;
   }));
 }
 
@@ -294,15 +407,21 @@ async function assertCleaner(task, userId, session) {
  * Assign staff member to a housekeeping task.
  */
 async function assignTask(taskId, staffId, assignedByUserId, propertyId) {
-  return updateCleaningTask(taskId, propertyId, async (task, room, session) => {
-    const staff = await User.findById(staffId).session(session);
+  return updateCleaningTask(taskId, propertyId, async (task, room, session, booking) => {
+    const staffQuery = User.findById(staffId);
+    if (session) staffQuery.session(session);
+    const staff = await staffQuery;
     if (!staff) throw workflowError("Staff member not found", 404);
     if (!["housekeeping", "staff", "admin", "manager"].includes(staff.role)) {
       throw workflowError("User cannot be assigned housekeeping tasks", 400);
     }
+    if (booking && (!staff.property || !staff.property.equals(booking.property)) &&
+        !(staff.allowedProperties || []).some((id) => id.equals(booking.property))) {
+      throw workflowError("Staff member does not belong to this property", 403);
+    }
 
     assertTaskTransition(task.status, "Assigned");
-    await assertCurrentTask(task, room, session);
+    if (room) await assertCurrentTask(task, room, session);
     task.assignedTo = staffId;
     task.status = "Assigned";
     task.auditLog.push({
@@ -311,13 +430,31 @@ async function assignTask(taskId, staffId, assignedByUserId, propertyId) {
       details: `Task assigned to ${staff.name}`
     });
     await task.save({ session });
+    if (booking) {
+      booking.housekeepingStatus = "ASSIGNED";
+      await booking.save({ session });
+    }
   });
 }
 
 async function startTask(taskId, staffUserId, propertyId) {
-  return updateCleaningTask(taskId, propertyId, async (task, room, session) => {
+  return updateCleaningTask(taskId, propertyId, async (task, room, session, booking) => {
     const user = await assertCleaner(task, staffUserId, session);
     assertTaskTransition(task.status, "In Progress");
+    if (!room && booking) {
+      task.status = "In Progress";
+      task.startedAt = new Date();
+      task.assignedTo ||= staffUserId;
+      task.auditLog.push({
+        action: "TASK_STARTED",
+        performedBy: staffUserId,
+        details: `Venue cleaning started by ${user.name}`
+      });
+      booking.housekeepingStatus = "IN_PROGRESS";
+      await task.save({ session });
+      await booking.save({ session });
+      return;
+    }
     await assertRoomCanBeCleaned(room, session);
     await assertCurrentTask(task, room, session);
 
@@ -338,9 +475,25 @@ async function startTask(taskId, staffUserId, propertyId) {
 }
 
 async function completeTask(taskId, staffUserId, { notes, lostItems = [], propertyId } = {}) {
-  return updateCleaningTask(taskId, propertyId, async (task, room, session) => {
+  return updateCleaningTask(taskId, propertyId, async (task, room, session, booking) => {
     const user = await assertCleaner(task, staffUserId, session);
     assertTaskTransition(task.status, "Completed");
+    if (!room && booking) {
+      task.status = "Completed";
+      task.completedAt = new Date();
+      task.startedAt ||= task.completedAt;
+      task.assignedTo ||= staffUserId;
+      if (notes) task.notes = notes;
+      task.auditLog.push({
+        action: "TASK_COMPLETED",
+        performedBy: staffUserId,
+        details: `Venue cleaning completed by ${user.name}`
+      });
+      booking.housekeepingStatus = "COMPLETED";
+      await task.save({ session });
+      await booking.save({ session });
+      return;
+    }
     await assertRoomCanBeCleaned(room, session);
     await assertCurrentTask(task, room, session);
 
@@ -416,6 +569,7 @@ module.exports = {
   assertTaskTransition,
   createCheckoutTask,
   createManualTask,
+  createEventVenueCleaningTask,
   loadCurrentCleaningTasks,
   syncCleaningTasks,
   queueCleaningTask,

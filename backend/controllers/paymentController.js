@@ -136,6 +136,12 @@ exports.initiatePayment = async (req, res) => {
       req.user
     );
 
+    if (purpose === "event_booking" && record.foodPackage) {
+      return res.status(400).json({
+        error: "New event bookings are paid manually after the final bill is issued"
+      });
+    }
+
     // If already paid
     if (purpose === "room_booking" && record.paymentStatus === "paid") {
       return res.status(400).json({ error: "This booking has already been paid for." });
@@ -278,7 +284,11 @@ exports.handlePayHereWebhook = async (req, res) => {
       return res.status(200).send("Already confirmed");
     }
 
-    const mappedStatus = mapPayHereStatusCode(status_code);
+    let mappedStatus = mapPayHereStatusCode(status_code);
+    if (mappedStatus === "completed" && payment.purpose === "event_booking" && payment.eventBooking) {
+      const eventBooking = await EventBooking.findById(payment.eventBooking).select("foodPackage");
+      if (eventBooking?.foodPackage) mappedStatus = "cancelled";
+    }
 
     payment.gatewayTransactionId = payment_id || order_id;
     payment.transactionId = payment_id || order_id;
@@ -630,7 +640,9 @@ exports.getFinancialAnalytics = async (req, res) => {
       {
         $group: {
           _id: "$purpose",
-          revenue: { $sum: "$amount" },
+          revenue: {
+            $sum: { $max: [0, { $subtract: ["$amount", { $ifNull: ["$refundAmount", 0] }] }] }
+          },
           count: { $sum: 1 }
         }
       }
@@ -642,7 +654,9 @@ exports.getFinancialAnalytics = async (req, res) => {
       {
         $group: {
           _id: "$property",
-          revenue: { $sum: "$amount" },
+          revenue: {
+            $sum: { $max: [0, { $subtract: ["$amount", { $ifNull: ["$refundAmount", 0] }] }] }
+          },
           count: { $sum: 1 }
         }
       },
@@ -672,7 +686,9 @@ exports.getFinancialAnalytics = async (req, res) => {
       {
         $group: {
           _id: { $dateToString: { format: "%Y-%m-%d", date: "$paymentDate" } },
-          revenue: { $sum: "$amount" },
+          revenue: {
+            $sum: { $max: [0, { $subtract: ["$amount", { $ifNull: ["$refundAmount", 0] }] }] }
+          },
           count: { $sum: 1 }
         }
       },
@@ -686,7 +702,9 @@ exports.getFinancialAnalytics = async (req, res) => {
         $group: {
           _id: { $ifNull: ["$paymentMethod", "$gatewayMethod"] },
           count: { $sum: 1 },
-          revenue: { $sum: "$amount" }
+          revenue: {
+            $sum: { $max: [0, { $subtract: ["$amount", { $ifNull: ["$refundAmount", 0] }] }] }
+          }
         }
       }
     ]);
@@ -819,6 +837,49 @@ exports.processRefund = async (req, res) => {
       if (booking) {
         booking.paymentStatus = payment.paymentStatus === "refunded" ? "refunded" : "paid";
         await booking.save();
+      }
+    }
+    if (payment.purpose === "event_booking" && payment.eventBooking) {
+      const eventBooking = await EventBooking.findOne({
+        _id: payment.eventBooking,
+        property: payment.property
+      });
+      if (eventBooking) {
+        const eventPayments = await Payment.find({
+          eventBooking: eventBooking._id,
+          purpose: "event_booking",
+          paymentStatus: { $in: ["completed", "partially_refunded", "refunded"] }
+        }).select("amount refundAmount");
+        const netPaid = eventPayments.reduce((sum, item) => (
+          sum + Math.max(0, Number(item.amount || 0) - Number(item.refundAmount || 0))
+        ), 0);
+        eventBooking.paidAmount = netPaid;
+        eventBooking.paymentStatus = netPaid >= Number(eventBooking.finalPrice || 0)
+          ? "PAID"
+          : netPaid > 0
+            ? "PARTIALLY_PAID"
+            : "REFUNDED";
+        eventBooking.auditLog.push({
+          action: "EVENT_PAYMENT_REFUNDED",
+          performedBy: req.user.id,
+          timestamp: new Date(),
+          notes: `Refund of ${refundValue} ${payment.currency} recorded (${payment.refundReference})`
+        });
+        await eventBooking.save();
+
+        const invoice = await Invoice.findOne({ eventBooking: eventBooking._id });
+        if (invoice) {
+          invoice.totalPaid = netPaid;
+          invoice.advancePaid = netPaid;
+          invoice.balanceDue = Math.max(0, Number(invoice.totalAmount || 0) - netPaid);
+          invoice.paymentStatus = netPaid === 0
+            ? "Refunded"
+            : netPaid >= Number(invoice.totalAmount || 0)
+              ? "Paid"
+              : "Partial";
+          invoice.status = netPaid === 0 ? "Refunded" : netPaid >= Number(invoice.totalAmount || 0) ? "Paid" : "Issued";
+          await invoice.save();
+        }
       }
     }
 

@@ -16,6 +16,9 @@ router.use("/admin", protect, requireDepartmentPermission("events"));
 // Discover all published events
 router.get("/", eventController.getEvents);
 
+// Shared food packages are property-scoped and independent of venue packages.
+router.get("/food-packages", eventController.getFoodPackages);
+
 // Featured events
 router.get("/featured", eventController.getFeaturedEvents);
 
@@ -38,6 +41,7 @@ router.get("/bookings/:ref", eventController.getBookingByRef);
 
 // Authenticated customer my-bookings routes
 router.get("/my-bookings", protect, eventController.getMyBookings);
+router.get("/my-bookings/:id/invoice", protect, authorize("customer"), eventController.getMyEventInvoice);
 router.put("/my-bookings/:id/cancel", protect, eventController.cancelMyBooking);
 
 // ==========================================
@@ -50,6 +54,32 @@ router.get(
   protect,
   authorize(...STAFF_ROLES),
   eventController.getAdminDashboardStats
+);
+
+// Property-wide food package management
+router.get(
+  "/admin/food-packages",
+  protect,
+  authorize(...STAFF_ROLES),
+  eventController.getAdminFoodPackages
+);
+router.post(
+  "/admin/food-packages",
+  protect,
+  authorize("admin", "manager"),
+  eventController.createFoodPackage
+);
+router.put(
+  "/admin/food-packages/:id",
+  protect,
+  authorize("admin", "manager"),
+  eventController.updateFoodPackage
+);
+router.patch(
+  "/admin/food-packages/:id/status",
+  protect,
+  authorize("admin", "manager"),
+  eventController.updateFoodPackageStatus
 );
 
 // Admin Event CRUD
@@ -122,6 +152,42 @@ router.get(
   protect,
   authorize(...STAFF_ROLES),
   eventController.getAdminBookings
+);
+router.post(
+  "/admin/bookings/:id/finalize",
+  protect,
+  authorize("admin", "manager"),
+  eventController.finalizeBooking
+);
+router.put(
+  "/admin/bookings/:id/final-bill",
+  protect,
+  authorize("admin", "manager"),
+  eventController.correctFinalBill
+);
+router.get(
+  "/admin/bookings/:id/invoice",
+  protect,
+  authorize("admin", "manager"),
+  eventController.getAdminEventInvoice
+);
+router.post(
+  "/admin/bookings/:id/payment",
+  protect,
+  authorize("admin", "manager"),
+  eventController.recordEventPayment
+);
+router.post(
+  "/admin/bookings/:id/invoice/retry",
+  protect,
+  authorize("admin", "manager"),
+  eventController.retryEventInvoice
+);
+router.post(
+  "/admin/bookings/:id/housekeeping/retry",
+  protect,
+  authorize("admin", "manager"),
+  eventController.retryEventHousekeeping
 );
 router.put(
   "/admin/bookings/:id/status",

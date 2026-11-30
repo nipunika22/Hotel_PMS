@@ -3,7 +3,13 @@ const mongoose = require("mongoose");
 const EventVenue = require("../models/EventVenue");
 const Event = require("../models/Event");
 const EventBooking = require("../models/EventBooking");
+const FoodPackage = require("../models/FoodPackage");
 const Payment = require("../models/Payment");
+const HousekeepingTask = require("../models/HousekeepingTask");
+const Invoice = require("../models/Invoice");
+const paymentService = require("../services/paymentService");
+const billingService = require("../services/billingService");
+const housekeepingService = require("../services/housekeepingService");
 const {
   withVenueLock,
   withVenueScheduleTransaction,
@@ -232,7 +238,9 @@ exports.checkAvailability = async (req, res) => {
       startTime,
       endTime,
       message: conflictResult.hasConflict
-        ? "Venue has an existing confirmed booking during this time slot."
+        ? conflictResult.conflictingCleaningTask
+          ? "The venue is in its scheduled post-event cleaning period."
+          : "Venue has an existing confirmed booking during this time slot."
         : "Venue is available for the requested time slot."
     });
   } catch (err) {
@@ -266,6 +274,7 @@ exports.createBooking = async (req, res) => {
       guestCount,
       seating,
       seatingArrangement,
+      foodPackageId,
       package: selectedPackageName,
       selectedPackage,
       catering,
@@ -318,6 +327,9 @@ exports.createBooking = async (req, res) => {
     if (!effectiveVenueRef) {
       return res.status(400).json({ error: "An event venue is required" });
     }
+    if (typeof foodPackageId !== "string" || !mongoose.Types.ObjectId.isValid(foodPackageId)) {
+      return res.status(400).json({ error: "A valid food package is required" });
+    }
 
     // Resolve venue if provided
     let resolvedVenue = null;
@@ -346,8 +358,16 @@ exports.createBooking = async (req, res) => {
       });
     }
 
-    // Server-side price snapshot: fixed package replaces the venue base price;
-    // otherwise the venue base price is used. Additional active services are additive.
+    const selectedFoodPackage = await FoodPackage.findOne({
+      _id: foodPackageId,
+      property: req.propertyId,
+      isActive: true
+    });
+    if (!selectedFoodPackage) {
+      return res.status(400).json({ error: "Selected food package is unavailable for this property" });
+    }
+
+    // All prices are resolved from property-owned records; client-supplied prices are ignored.
     const finalPackageName = selectedPackageName || selectedPackage || "";
     let selectedPackageRecord = null;
     if (finalPackageName) {
@@ -375,14 +395,17 @@ exports.createBooking = async (req, res) => {
 
     const venueBasePrice = Number(resolvedVenue.basePrice) || 0;
     const packagePrice = selectedPackageRecord ? (Number(selectedPackageRecord.price) || 0) : 0;
-    const basePriceSnapshot = selectedPackageRecord ? 0 : venueBasePrice;
+    const basePriceSnapshot = venueBasePrice;
     const packagePriceSnapshot = selectedPackageRecord ? packagePrice : 0;
+    const foodPricePerPersonSnapshot = Number(selectedFoodPackage.pricePerPerson);
+    const foodCostSnapshot = effectiveGuests * foodPricePerPersonSnapshot;
     const additionalServiceTotal = selectedServiceRecords.reduce(
       (sum, service) => sum + (Number(service.price) || 0),
       0
     );
-    const estimatedPrice = basePriceSnapshot + packagePriceSnapshot + additionalServiceTotal;
-    const currency = selectedPackageRecord?.currency
+    const estimatedPrice = basePriceSnapshot + packagePriceSnapshot + foodCostSnapshot + additionalServiceTotal;
+    const currency = selectedFoodPackage.currency
+      || selectedPackageRecord?.currency
       || selectedServiceRecords.find((service) => service.currency)?.currency
       || resolvedVenue.currency
       || "LKR";
@@ -401,6 +424,12 @@ exports.createBooking = async (req, res) => {
       guestCount: effectiveGuests,
       seatingArrangement: seatingArrangement || seating || "",
       selectedPackage: finalPackageName,
+      foodPackage: selectedFoodPackage._id,
+      foodPackageName: selectedFoodPackage.name,
+      foodPackageDescription: selectedFoodPackage.description,
+      foodPackageFoodItems: selectedFoodPackage.foodItems,
+      foodPricePerPersonSnapshot,
+      foodCostSnapshot,
       cateringRequirements: cateringRequirements || catering || "",
       decorationRequirements: decorationRequirements || decorations || "",
       equipmentRequirements: equipmentRequirements || equipment || "",
@@ -410,6 +439,11 @@ exports.createBooking = async (req, res) => {
       basePriceSnapshot,
       packagePriceSnapshot,
       additionalServiceNames: selectedServiceRecords.map((service) => service.name),
+      additionalServiceSnapshots: selectedServiceRecords.map((service) => ({
+        name: service.name,
+        amount: Number(service.price) || 0,
+        currency: service.currency || resolvedVenue.currency || "LKR"
+      })),
       additionalServiceTotal,
       currency,
       paymentStatus: "UNPAID",
@@ -434,9 +468,12 @@ exports.createBooking = async (req, res) => {
         endTime: effectiveEnd
       });
       if (conflict.hasConflict) {
-        const err = new Error("Venue is unavailable for the selected date and time");
+        const err = new Error(conflict.conflictingCleaningTask
+          ? "Venue is in its post-event cleaning period for the selected date and time"
+          : "Venue is unavailable for the selected date and time");
         err.statusCode = 409;
         err.conflict = conflict.conflictingBooking;
+        err.cleaningConflict = Boolean(conflict.conflictingCleaningTask);
         throw err;
       }
       newBooking = await EventBooking.create(bookingData);
@@ -518,21 +555,30 @@ exports.getMyBookings = async (req, res) => {
     const payments = await Payment.find({
       property: req.propertyId,
       eventBooking: { $in: bookingIds },
-      paymentStatus: { $in: ["pending", "processing", "completed", "failed", "cancelled"] }
+      paymentStatus: { $in: ["pending", "processing", "completed", "partially_refunded", "refunded", "failed", "cancelled"] }
     }).sort({ createdAt: -1 }).lean();
+    const invoices = await Invoice.find({ eventBooking: { $in: bookingIds } })
+      .select("_id eventBooking invoiceNumber")
+      .lean();
     const byBooking = new Map();
     payments.forEach((payment) => {
       const key = String(payment.eventBooking);
       if (!byBooking.has(key)) byBooking.set(key, []);
       byBooking.get(key).push(payment);
     });
+    const invoiceByBooking = new Map(invoices.map((invoice) => [String(invoice.eventBooking), invoice]));
     const enriched = bookings.map((booking) => {
       const related = byBooking.get(String(booking._id)) || [];
-      const completed = related.filter((payment) => payment.paymentStatus === "completed");
-      const paidAmount = completed.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
-      const outstandingBalance = Math.max(0, (Number(booking.estimatedPrice) || 0) - paidAmount);
+      const completed = related.filter((payment) => ["completed", "partially_refunded", "refunded"].includes(payment.paymentStatus));
+      const paidAmount = completed.reduce((sum, payment) => (
+        sum + Math.max(0, Number(payment.amount || 0) - Number(payment.refundAmount || 0))
+      ), 0);
+      const billTotal = booking.billingStatus === "FINALIZED"
+        ? Number(booking.finalPrice || 0)
+        : Number(booking.estimatedPrice || 0);
+      const outstandingBalance = Math.max(0, billTotal - paidAmount);
       let paymentStatus = "UNPAID";
-      if (completed.length && paidAmount >= (Number(booking.estimatedPrice) || 0) && booking.estimatedPrice > 0) paymentStatus = "PAID";
+      if (completed.length && outstandingBalance === 0 && billTotal > 0) paymentStatus = "PAID";
       else if (completed.length) paymentStatus = "PARTIALLY_PAID";
       else if (related.some((payment) => payment.paymentStatus === "pending" || payment.paymentStatus === "processing")) paymentStatus = "PENDING";
       else if (related.some((payment) => payment.paymentStatus === "failed")) paymentStatus = "FAILED";
@@ -540,13 +586,40 @@ exports.getMyBookings = async (req, res) => {
         ...booking.toObject(),
         paymentStatus,
         paidAmount,
-        outstandingBalance
+        outstandingBalance,
+        invoiceId: invoiceByBooking.get(String(booking._id))?._id || null,
+        invoiceNumber: invoiceByBooking.get(String(booking._id))?.invoiceNumber || null
       };
     });
     res.json(enriched);
   } catch (err) {
     console.error("getMyBookings error:", err);
     res.status(500).json({ error: "Failed to fetch your bookings" });
+  }
+};
+
+exports.getMyEventInvoice = async (req, res) => {
+  try {
+    const booking = await EventBooking.findOne(buildPropertyFilter(req, {
+      _id: req.params.id,
+      $or: [{ user: req.user._id }, { email: req.user.email?.toLowerCase() || "" }]
+    }));
+    if (!booking) return res.status(404).json({ error: "Event booking not found" });
+    if (booking.billingStatus !== "FINALIZED" || booking.paymentStatus !== "PAID") {
+      return res.status(409).json({ error: "The paid event invoice is not available yet" });
+    }
+    const generatedBy = booking.finalizedBy || booking.confirmedBy;
+    if (!generatedBy) {
+      return res.status(409).json({ error: "The event invoice is being prepared; please contact the hotel" });
+    }
+    const invoice = await billingService.getOrCreateInvoiceForEventBooking(
+      booking._id,
+      generatedBy
+    );
+    return res.json({ invoice });
+  } catch (err) {
+    console.error("getMyEventInvoice error:", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to load event invoice" });
   }
 };
 
@@ -634,7 +707,37 @@ exports.getEventBySlug = async (req, res) => {
  */
 exports.getAdminDashboardStats = async (req, res) => {
   try {
+    const { dateFrom, dateTo } = req.query;
+    if ((dateFrom && !isValidISODate(dateFrom)) ||
+        (dateTo && !isValidISODate(dateTo)) ||
+        (dateFrom && dateTo && dateFrom > dateTo)) {
+      return res.status(400).json({ error: "Invalid dashboard date range" });
+    }
+
     const propFilter = buildPropertyFilter(req, {});
+    const bookingFilter = { ...propFilter };
+    const dateCondition = {};
+    if (dateFrom) dateCondition.$gte = dateFrom;
+    if (dateTo) dateCondition.$lte = dateTo;
+    if (Object.keys(dateCondition).length) bookingFilter.date = dateCondition;
+    const finalizedFilter = {
+      ...bookingFilter,
+      billingStatus: "FINALIZED",
+      status: { $nin: ["REJECTED", "CANCELLED"] }
+    };
+    const paymentFilter = buildPropertyFilter(req, {
+      purpose: "event_booking",
+      paymentStatus: { $in: ["completed", "partially_refunded", "refunded"] }
+    });
+    const paymentDateCondition = {};
+    if (dateFrom) paymentDateCondition.$gte = new Date(`${dateFrom}T00:00:00.000Z`);
+    if (dateTo) paymentDateCondition.$lte = new Date(`${dateTo}T23:59:59.999Z`);
+    if (Object.keys(paymentDateCondition).length) paymentFilter.paymentDate = paymentDateCondition;
+    const cleaningFilter = buildPropertyFilter(req, {
+      cleaningLocationType: "EVENT_VENUE",
+      status: { $in: ["Pending", "Assigned", "In Progress", "Needs Recleaning"] }
+    });
+    if (Object.keys(dateCondition).length) cleaningFilter.eventDate = dateCondition;
     const todayStr = new Date().toISOString().slice(0, 10);
 
     const [
@@ -643,19 +746,110 @@ exports.getAdminDashboardStats = async (req, res) => {
       draftEvents,
       upcomingEvents,
       totalVenues,
+      totalEventBookings,
       pendingBookings,
       confirmedBookings,
-      recentBookings
+      completedBookings,
+      cancelledBookings,
+      recentBookings,
+      billingMetrics,
+      receivedRevenueMetrics,
+      pendingVenueCleaningTasks,
+      monthlyEventRevenue,
+      bookingStatusDistribution,
+      revenueByEventType,
+      revenueByVenue,
+      recentEventPayments
     ] = await Promise.all([
       Event.countDocuments(propFilter),
       Event.countDocuments({ ...propFilter, status: "PUBLISHED" }),
       Event.countDocuments({ ...propFilter, status: "DRAFT" }),
       Event.countDocuments({ ...propFilter, status: "PUBLISHED", startDate: { $gte: todayStr } }),
       EventVenue.countDocuments({ ...propFilter, isActive: true }),
-      EventBooking.countDocuments({ ...propFilter, status: "PENDING" }),
-      EventBooking.countDocuments({ ...propFilter, status: "CONFIRMED" }),
-      EventBooking.find(propFilter).sort({ createdAt: -1 }).limit(5)
+      EventBooking.countDocuments(bookingFilter),
+      EventBooking.countDocuments({ ...bookingFilter, status: "PENDING" }),
+      EventBooking.countDocuments({ ...bookingFilter, status: "CONFIRMED" }),
+      EventBooking.countDocuments({ ...bookingFilter, status: "COMPLETED" }),
+      EventBooking.countDocuments({ ...bookingFilter, status: "CANCELLED" }),
+      EventBooking.find(bookingFilter).sort({ createdAt: -1 }).limit(5),
+      EventBooking.aggregate([
+        { $match: finalizedFilter },
+        {
+          $group: {
+            _id: null,
+            totalEventSales: { $sum: "$finalPrice" },
+            outstandingEventPayments: {
+              $sum: { $max: [0, { $subtract: ["$finalPrice", { $ifNull: ["$paidAmount", 0] }] }] }
+            },
+            paidEvents: {
+              $sum: {
+                $cond: [
+                  { $gte: [{ $ifNull: ["$paidAmount", 0] }, "$finalPrice"] },
+                  1,
+                  0
+                ]
+              }
+            },
+            unpaidEvents: {
+              $sum: {
+                $cond: [{ $eq: [{ $ifNull: ["$paidAmount", 0] }, 0] }, 1, 0]
+              }
+            }
+          }
+        }
+      ]),
+      Payment.aggregate([
+        { $match: paymentFilter },
+        {
+          $group: {
+            _id: null,
+            receivedEventRevenue: {
+              $sum: { $max: [0, { $subtract: ["$amount", { $ifNull: ["$refundAmount", 0] }] }] }
+            }
+          }
+        }
+      ]),
+      HousekeepingTask.countDocuments(cleaningFilter),
+      Payment.aggregate([
+        { $match: paymentFilter },
+        {
+          $group: {
+            _id: { $dateToString: { format: "%Y-%m", date: "$paymentDate" } },
+            revenue: { $sum: { $max: [0, { $subtract: ["$amount", { $ifNull: ["$refundAmount", 0] }] }] } },
+            paymentCount: { $sum: 1 }
+          }
+        },
+        { $sort: { _id: 1 } }
+      ]),
+      EventBooking.aggregate([
+        { $match: bookingFilter },
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+        { $sort: { _id: 1 } }
+      ]),
+      EventBooking.aggregate([
+        { $match: finalizedFilter },
+        { $group: { _id: "$eventType", revenue: { $sum: "$finalPrice" }, bookings: { $sum: 1 } } },
+        { $sort: { revenue: -1 } }
+      ]),
+      EventBooking.aggregate([
+        { $match: finalizedFilter },
+        { $group: { _id: "$venueName", revenue: { $sum: "$finalPrice" }, bookings: { $sum: 1 } } },
+        { $sort: { revenue: -1 } }
+      ]),
+      Payment.find(paymentFilter)
+        .sort({ paymentDate: -1, createdAt: -1 })
+        .limit(5)
+        .populate("eventBooking", "confirmationNumber customerName eventType venueName")
+        .select("paymentReference paymentDate paymentMethod amount refundAmount currency paymentStatus eventBooking")
+        .lean()
     ]);
+    const billingSummary = billingMetrics[0] || {
+      totalEventSales: 0,
+      outstandingEventPayments: 0,
+      paidEvents: 0,
+      unpaidEvents: 0
+    };
+    const receivedEventRevenue = receivedRevenueMetrics[0]?.receivedEventRevenue || 0;
 
     res.json({
       totalEvents,
@@ -663,9 +857,23 @@ exports.getAdminDashboardStats = async (req, res) => {
       draftEvents,
       upcomingEvents,
       totalVenues,
+      totalEventBookings,
       pendingBookings,
       confirmedBookings,
-      recentBookings
+      completedBookings,
+      cancelledBookings,
+      totalEventSales: billingSummary.totalEventSales,
+      receivedEventRevenue,
+      outstandingEventPayments: billingSummary.outstandingEventPayments,
+      paidEvents: billingSummary.paidEvents,
+      unpaidEvents: billingSummary.unpaidEvents,
+      pendingVenueCleaningTasks,
+      recentBookings,
+      monthlyEventRevenue,
+      bookingStatusDistribution,
+      revenueByEventType,
+      revenueByVenue,
+      recentEventPayments
     });
   } catch (err) {
     console.error("getAdminDashboardStats error:", err);
@@ -1141,6 +1349,19 @@ exports.getAdminBookings = async (req, res) => {
     if (req.query.status && req.query.status !== "ALL") {
       filter.status = req.query.status;
     }
+    if (req.query.billingStatus && req.query.billingStatus !== "ALL") {
+      if (!["FINALIZED", "NOT_FINALIZED"].includes(req.query.billingStatus)) {
+        return res.status(400).json({ error: "Invalid billing status filter" });
+      }
+      filter.billingStatus = req.query.billingStatus === "FINALIZED" ? "FINALIZED" : { $ne: "FINALIZED" };
+    }
+    if (req.query.paymentStatus && req.query.paymentStatus !== "ALL") {
+      const validPaymentStatuses = ["UNPAID", "PENDING", "PAID", "FAILED", "PARTIALLY_PAID", "REFUNDED"];
+      if (!validPaymentStatuses.includes(req.query.paymentStatus)) {
+        return res.status(400).json({ error: "Invalid payment status filter" });
+      }
+      filter.paymentStatus = req.query.paymentStatus;
+    }
     if (req.query.date) {
       filter.date = req.query.date;
     } else if (req.query.dateFrom || req.query.dateTo) {
@@ -1198,6 +1419,363 @@ exports.getAdminBookings = async (req, res) => {
   } catch (err) {
     console.error("getAdminBookings error:", err);
     res.status(500).json({ error: "Failed to fetch bookings" });
+  }
+};
+
+function prepareFinalBill(booking, body, venue) {
+  const rawGuestCount = body?.actualGuestCount;
+  const isGuestCountInput = typeof rawGuestCount === "number" ||
+    (typeof rawGuestCount === "string" && rawGuestCount.trim() !== "");
+  const actualGuestCount = isGuestCountInput ? Number(rawGuestCount) : Number.NaN;
+  if (!Number.isSafeInteger(actualGuestCount) || actualGuestCount < 0) {
+    return { error: "Actual guest count must be a non-negative whole number" };
+  }
+  if (venue?.max != null && actualGuestCount > venue.max) {
+    return { error: `Actual guest count cannot exceed venue capacity (${venue.max})` };
+  }
+
+  const foodPricePerPerson = Number(booking.foodPricePerPersonSnapshot);
+  const venueFee = Number(booking.basePriceSnapshot);
+  const venuePackageFee = Number(booking.packagePriceSnapshot || 0);
+  const existingServicesTotal = Number(booking.additionalServiceTotal || 0);
+  if (!booking.foodPackageName || !Number.isFinite(foodPricePerPerson) || foodPricePerPerson <= 0 ||
+      !Number.isFinite(venueFee) || venueFee < 0 || !Number.isFinite(venuePackageFee) ||
+      venuePackageFee < 0 || !Number.isFinite(existingServicesTotal) || existingServicesTotal < 0) {
+    return { error: "This booking is missing valid historical pricing snapshots and cannot be finalized" };
+  }
+
+  if (body?.currency !== undefined &&
+      (typeof body.currency !== "string" || body.currency.toUpperCase() !== (booking.currency || "LKR").toUpperCase())) {
+    return { error: "Final bill currency must match the booking currency" };
+  }
+  if (!Array.isArray(body?.additionalExpenses ?? [])) {
+    return { error: "Additional expenses must be provided as a list" };
+  }
+
+  const additionalExpenses = [];
+  for (const expense of body?.additionalExpenses || []) {
+    if (!expense || typeof expense !== "object" || Array.isArray(expense) ||
+        typeof expense.name !== "string" || !expense.name.trim()) {
+      return { error: "Each additional expense needs a name or description" };
+    }
+    const hasQuantity = typeof expense.quantity === "number" ||
+      (typeof expense.quantity === "string" && expense.quantity.trim() !== "");
+    const hasUnitPrice = typeof expense.unitPrice === "number" ||
+      (typeof expense.unitPrice === "string" && expense.unitPrice.trim() !== "");
+    const quantity = hasQuantity ? Number(expense.quantity) : Number.NaN;
+    const unitPrice = hasUnitPrice ? Number(expense.unitPrice) : Number.NaN;
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      return { error: `Quantity for "${expense.name.trim()}" must be greater than zero` };
+    }
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      return { error: `Unit price for "${expense.name.trim()}" must be a non-negative number` };
+    }
+    if (expense.currency !== undefined &&
+        (typeof expense.currency !== "string" || expense.currency.toUpperCase() !== (booking.currency || "LKR").toUpperCase())) {
+      return { error: `Currency for "${expense.name.trim()}" must match the booking currency` };
+    }
+    if (expense.notes !== undefined && typeof expense.notes !== "string") {
+      return { error: `Notes for "${expense.name.trim()}" must be text` };
+    }
+
+    const lineTotal = quantity * unitPrice;
+    if (!Number.isFinite(lineTotal)) {
+      return { error: `Total for "${expense.name.trim()}" is invalid` };
+    }
+    additionalExpenses.push({
+      name: expense.name.trim(),
+      quantity,
+      unitPrice,
+      lineTotal,
+      notes: expense.notes?.trim() || ""
+    });
+  }
+
+  const finalFoodCost = actualGuestCount * foodPricePerPerson;
+  const additionalExpenseTotal = additionalExpenses.reduce((sum, expense) => sum + expense.lineTotal, 0);
+  const finalPrice = venueFee + venuePackageFee + finalFoodCost + existingServicesTotal + additionalExpenseTotal;
+  if (!Number.isFinite(finalFoodCost) || !Number.isFinite(additionalExpenseTotal) || !Number.isFinite(finalPrice)) {
+    return { error: "Final bill total is invalid" };
+  }
+
+  return {
+    data: {
+      actualGuestCount,
+      finalFoodCost,
+      additionalExpenses,
+      additionalExpenseTotal,
+      finalPrice
+    }
+  };
+}
+
+/**
+ * POST /api/events/admin/bookings/:id/finalize
+ * Save the authoritative bill after the event has been completed.
+ */
+exports.finalizeBooking = async (req, res) => {
+  try {
+    const booking = await EventBooking.findOne(buildPropertyFilter(req, { _id: req.params.id }));
+    if (!booking) return res.status(404).json({ error: "Event booking not found" });
+    if (booking.status !== "COMPLETED") {
+      return res.status(400).json({ error: "Only completed event bookings can be finalized" });
+    }
+    if (!booking.confirmedAt) {
+      return res.status(400).json({ error: "Unconfirmed event bookings cannot be finalized" });
+    }
+    if (booking.billingStatus === "FINALIZED") {
+      return res.status(409).json({ error: "This event bill has already been finalized" });
+    }
+    if (await Payment.exists({
+      eventBooking: booking._id,
+      paymentStatus: { $in: ["completed", "partially_refunded", "refunded"] }
+    })) {
+      return res.status(409).json({ error: "An event bill cannot be finalized after a payment has been recorded" });
+    }
+    if (Number(booking.paidAmount || 0) > 0 || booking.paymentStatus === "PAID") {
+      return res.status(409).json({ error: "An event bill cannot be finalized after a payment has been recorded" });
+    }
+
+    const venue = booking.venue
+      ? await EventVenue.findOne({ _id: booking.venue, property: req.propertyId }).select("max")
+      : null;
+    if (booking.venue && !venue) {
+      return res.status(400).json({ error: "The booking venue is unavailable for bill validation" });
+    }
+    const result = prepareFinalBill(booking, req.body, venue);
+    if (result.error) return res.status(400).json({ error: result.error });
+
+    const finalizedAt = new Date();
+    const updatedBooking = await EventBooking.findOneAndUpdate(
+      {
+        _id: booking._id,
+        property: req.propertyId,
+        status: "COMPLETED",
+        billingStatus: { $ne: "FINALIZED" },
+        $and: [
+          { $or: [{ paidAmount: 0 }, { paidAmount: { $exists: false } }] },
+          { paymentStatus: { $nin: ["PAID", "PARTIALLY_PAID"] } }
+        ]
+      },
+      {
+        $set: {
+          ...result.data,
+          billingStatus: "FINALIZED",
+          billingRevision: 1,
+          finalizedBy: req.user?._id,
+          finalizedAt
+        },
+        $push: {
+          auditLog: {
+            action: "EVENT_BILL_FINALIZED",
+            performedBy: req.user?._id,
+            timestamp: finalizedAt,
+            notes: "Final event bill calculated from booked price snapshots"
+          },
+          billingHistory: {
+            revision: 1,
+            ...result.data,
+            changedBy: req.user?._id,
+            changedAt: finalizedAt,
+            reason: "Initial event bill finalization"
+          }
+        }
+      },
+      { new: true, runValidators: true }
+    );
+    if (!updatedBooking) {
+      return res.status(409).json({ error: "The booking changed or was finalized by another request; reload and try again" });
+    }
+    return res.json({ message: "Event bill finalized successfully", booking: updatedBooking });
+  } catch (err) {
+    console.error("finalizeBooking error:", err);
+    return res.status(500).json({ error: "Failed to finalize event bill" });
+  }
+};
+
+/**
+ * PUT /api/events/admin/bookings/:id/final-bill
+ * Correct a finalized bill before any payment has been recorded.
+ */
+exports.correctFinalBill = async (req, res) => {
+  try {
+    const booking = await EventBooking.findOne(buildPropertyFilter(req, { _id: req.params.id }));
+    if (!booking) return res.status(404).json({ error: "Event booking not found" });
+    if (booking.status !== "COMPLETED" || booking.billingStatus !== "FINALIZED") {
+      return res.status(400).json({ error: "Only finalized bills for completed events can be corrected" });
+    }
+    if (Number(booking.paidAmount || 0) > 0 || booking.paymentStatus === "PAID") {
+      return res.status(409).json({ error: "A bill cannot be changed after payment has been recorded" });
+    }
+    if (await Payment.exists({
+      eventBooking: booking._id,
+      paymentStatus: { $in: ["completed", "partially_refunded", "refunded"] }
+    })) {
+      return res.status(409).json({ error: "A bill cannot be changed after payment has been recorded" });
+    }
+    if (typeof req.body?.correctionReason !== "string" || !req.body.correctionReason.trim()) {
+      return res.status(400).json({ error: "A reason is required to correct a finalized bill" });
+    }
+
+    const venue = booking.venue
+      ? await EventVenue.findOne({ _id: booking.venue, property: req.propertyId }).select("max")
+      : null;
+    if (booking.venue && !venue) {
+      return res.status(400).json({ error: "The booking venue is unavailable for bill validation" });
+    }
+    const result = prepareFinalBill(booking, req.body, venue);
+    if (result.error) return res.status(400).json({ error: result.error });
+
+    const correctedAt = new Date();
+    const currentRevision = Number(booking.billingRevision || 0);
+    const updatedBooking = await EventBooking.findOneAndUpdate(
+      {
+        _id: booking._id,
+        property: req.propertyId,
+        status: "COMPLETED",
+        billingStatus: "FINALIZED",
+        billingRevision: currentRevision,
+        $and: [
+          { $or: [{ paidAmount: 0 }, { paidAmount: { $exists: false } }] },
+          { paymentStatus: { $nin: ["PAID", "PARTIALLY_PAID"] } }
+        ]
+      },
+      {
+        $set: {
+          ...result.data,
+          billingRevision: currentRevision + 1,
+          finalizedBy: req.user?._id,
+          finalizedAt: correctedAt
+        },
+        $push: {
+          auditLog: {
+            action: "EVENT_BILL_CORRECTED",
+            performedBy: req.user?._id,
+            timestamp: correctedAt,
+            notes: req.body.correctionReason.trim()
+          },
+          billingHistory: {
+            revision: currentRevision + 1,
+            ...result.data,
+            changedBy: req.user?._id,
+            changedAt: correctedAt,
+            reason: req.body.correctionReason.trim()
+          }
+        }
+      },
+      { new: true, runValidators: true }
+    );
+    if (!updatedBooking) {
+      return res.status(409).json({ error: "The bill changed or payment was recorded; reload before correcting it" });
+    }
+    return res.json({ message: "Final event bill corrected successfully", booking: updatedBooking });
+  } catch (err) {
+    console.error("correctFinalBill error:", err);
+    return res.status(500).json({ error: "Failed to correct final event bill" });
+  }
+};
+
+/**
+ * POST /api/events/admin/bookings/:id/payment
+ * Record the required full manual payment and recoverably issue follow-up work.
+ */
+exports.recordEventPayment = async (req, res) => {
+  const { amount, paymentMethod, paymentDate, transactionReference, notes } = req.body;
+  if (amount === undefined || !paymentMethod) {
+    return res.status(400).json({ error: "Amount and payment method are required" });
+  }
+
+  try {
+    const booking = await EventBooking.findOne(buildPropertyFilter(req, { _id: req.params.id }));
+    if (!booking) return res.status(404).json({ error: "Event booking not found" });
+
+    const result = await paymentService.recordEventPayment({
+      eventBookingId: booking._id,
+      amount,
+      paymentMethod,
+      paymentDate,
+      transactionReference,
+      notes,
+      receivedBy: req.user.id,
+      propertyId: req.propertyId
+    });
+
+    let invoice = null;
+    let housekeepingTask = null;
+    const followUpErrors = [];
+    try {
+      invoice = await billingService.getOrCreateInvoiceForEventBooking(booking._id, req.user.id);
+    } catch (error) {
+      console.error("Event invoice generation after payment failed:", error);
+      followUpErrors.push("Invoice generation failed; retry it from the booking details.");
+    }
+    try {
+      housekeepingTask = await housekeepingService.createEventVenueCleaningTask(
+        booking._id,
+        req.user.id,
+        req.propertyId
+      );
+    } catch (error) {
+      console.error("Event housekeeping task creation after payment failed:", error);
+      followUpErrors.push("Venue cleaning task creation failed; retry it from the booking details.");
+    }
+
+    const updatedBooking = await EventBooking.findOne(buildPropertyFilter(req, { _id: booking._id }));
+    const payment = await Payment.findById(result.payment._id)
+      .populate("user", "name email")
+      .populate("property", "name code")
+      .populate("auditLog.performedBy", "name email role");
+    return res.status(result.isIdempotentReplay ? 200 : 201).json({
+      message: result.isIdempotentReplay ? "Payment was already recorded" : "Event payment recorded",
+      payment,
+      booking: updatedBooking,
+      invoice,
+      housekeepingTask,
+      followUpErrors
+    });
+  } catch (err) {
+    console.error("recordEventPayment error:", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to record event payment" });
+  }
+};
+
+exports.retryEventInvoice = async (req, res) => {
+  try {
+    const booking = await EventBooking.findOne(buildPropertyFilter(req, { _id: req.params.id }));
+    if (!booking) return res.status(404).json({ error: "Event booking not found" });
+    const invoice = await billingService.getOrCreateInvoiceForEventBooking(booking._id, req.user.id);
+    return res.json({ invoice });
+  } catch (err) {
+    console.error("retryEventInvoice error:", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to generate event invoice" });
+  }
+};
+
+exports.getAdminEventInvoice = async (req, res) => {
+  try {
+    const booking = await EventBooking.findOne(buildPropertyFilter(req, { _id: req.params.id }));
+    if (!booking) return res.status(404).json({ error: "Event booking not found" });
+    const invoice = await billingService.getOrCreateInvoiceForEventBooking(booking._id, req.user.id);
+    return res.json({ invoice });
+  } catch (err) {
+    console.error("getAdminEventInvoice error:", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to load event invoice" });
+  }
+};
+
+exports.retryEventHousekeeping = async (req, res) => {
+  try {
+    const booking = await EventBooking.findOne(buildPropertyFilter(req, { _id: req.params.id }));
+    if (!booking) return res.status(404).json({ error: "Event booking not found" });
+    const task = await housekeepingService.createEventVenueCleaningTask(
+      booking._id,
+      req.user.id,
+      req.propertyId
+    );
+    return res.json({ task });
+  } catch (err) {
+    console.error("retryEventHousekeeping error:", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to create venue cleaning task" });
   }
 };
 
@@ -1268,7 +1846,9 @@ exports.updateBookingStatus = async (req, res) => {
             session
           });
           if (conflict.hasConflict) {
-            const error = new Error("Cannot confirm booking: Conflicting confirmed booking exists for this venue and time slot");
+            const error = new Error(conflict.conflictingCleaningTask
+              ? "Cannot confirm booking: Venue is scheduled for post-event cleaning during this time"
+              : "Cannot confirm booking: Conflicting confirmed booking exists for this venue and time slot");
             error.statusCode = 409;
             error.conflictingBooking = conflict.conflictingBooking;
             throw error;
@@ -1317,3 +1897,227 @@ async function applyBookingStatusUpdate(booking, status, notes, rejectionReason,
   });
   await booking.save(session ? { session } : undefined);
 }
+
+function getFoodPackageProperty(req, res) {
+  if (!req.propertyId) {
+    res.status(400).json({ error: "Active property context required" });
+    return null;
+  }
+  return req.propertyId;
+}
+
+function normalizeFoodPackageInput(body, { partial = false, allowStatus = false } = {}) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { error: "A food package object is required" };
+  }
+
+  const data = {};
+  const has = (field) => Object.prototype.hasOwnProperty.call(body, field);
+
+  if (!partial || has("name")) {
+    if (typeof body.name !== "string" || !body.name.trim()) {
+      return { error: "Package name is required" };
+    }
+    data.name = body.name.trim();
+  }
+
+  if (has("description")) {
+    if (typeof body.description !== "string") {
+      return { error: "Description must be a string" };
+    }
+    data.description = body.description.trim();
+  } else if (!partial) {
+    data.description = "";
+  }
+
+  if (!partial || has("foodItems")) {
+    if (!Array.isArray(body.foodItems)) {
+      return { error: "Food items must be provided as a list" };
+    }
+    if (body.foodItems.length === 0 || body.foodItems.some((item) => typeof item !== "string" || !item.trim())) {
+      return { error: "At least one non-empty food item is required" };
+    }
+    data.foodItems = body.foodItems.map((item) => item.trim());
+  }
+
+  if (!partial || has("pricePerPerson")) {
+    const rawPrice = body.pricePerPerson;
+    const isNumericInput = typeof rawPrice === "number" ||
+      (typeof rawPrice === "string" && rawPrice.trim() !== "");
+    const price = isNumericInput ? Number(rawPrice) : Number.NaN;
+    if (!isNumericInput || !Number.isFinite(price) || price <= 0) {
+      return { error: "Price per person must be a finite number greater than zero" };
+    }
+    data.pricePerPerson = price;
+  }
+
+  if (has("currency")) {
+    if (typeof body.currency !== "string" || !/^[a-zA-Z]{3}$/.test(body.currency.trim())) {
+      return { error: "Currency must be a three-letter currency code" };
+    }
+    data.currency = body.currency.trim().toUpperCase();
+  } else if (!partial) {
+    data.currency = "LKR";
+  }
+
+  if (has("isActive")) {
+    if (!allowStatus) {
+      return { error: "Use the status endpoint to activate or deactivate a food package" };
+    }
+    if (typeof body.isActive !== "boolean") {
+      return { error: "isActive must be a boolean" };
+    }
+    data.isActive = body.isActive;
+  } else if (!partial && allowStatus) {
+    data.isActive = true;
+  }
+
+  if (partial && Object.keys(data).length === 0) {
+    return { error: "At least one food package field must be provided" };
+  }
+
+  return { data };
+}
+
+async function findDuplicateFoodPackage(propertyId, name, excludeId) {
+  return FoodPackage.findOne({
+    property: propertyId,
+    name,
+    ...(excludeId ? { _id: { $ne: excludeId } } : {})
+  }).collation({ locale: "en", strength: 2 });
+}
+
+function handleFoodPackageWriteError(res, err, fallbackMessage) {
+  console.error(`${fallbackMessage}:`, err);
+  if (err.code === 11000) {
+    return res.status(409).json({ error: "A food package with this name already exists for this property" });
+  }
+  if (err.name === "ValidationError" || err.name === "CastError") {
+    const validationError = err.name === "ValidationError"
+      ? Object.values(err.errors)[0]?.message
+      : err.message;
+    return res.status(400).json({ error: validationError || "Food package validation failed" });
+  }
+  return res.status(500).json({ error: fallbackMessage });
+}
+
+/**
+ * GET /api/events/food-packages
+ * Public list of active food packages for the resolved property.
+ */
+exports.getFoodPackages = async (req, res) => {
+  try {
+    const propertyId = getFoodPackageProperty(req, res);
+    if (!propertyId) return;
+    const packages = await FoodPackage.find({ property: propertyId, isActive: true })
+      .sort({ name: 1 });
+    res.json(packages);
+  } catch (err) {
+    console.error("getFoodPackages error:", err);
+    res.status(500).json({ error: "Failed to fetch food packages" });
+  }
+};
+
+/**
+ * GET /api/events/admin/food-packages
+ * Staff list of active and inactive food packages for the authorized property.
+ */
+exports.getAdminFoodPackages = async (req, res) => {
+  try {
+    const propertyId = getFoodPackageProperty(req, res);
+    if (!propertyId) return;
+    const packages = await FoodPackage.find({ property: propertyId })
+      .sort({ name: 1 });
+    res.json(packages);
+  } catch (err) {
+    console.error("getAdminFoodPackages error:", err);
+    res.status(500).json({ error: "Failed to fetch admin food packages" });
+  }
+};
+
+/**
+ * POST /api/events/admin/food-packages
+ * Create a property-wide food package.
+ */
+exports.createFoodPackage = async (req, res) => {
+  const propertyId = getFoodPackageProperty(req, res);
+  if (!propertyId) return;
+
+  const { data, error } = normalizeFoodPackageInput(req.body, { allowStatus: true });
+  if (error) return res.status(400).json({ error });
+
+  try {
+    if (await findDuplicateFoodPackage(propertyId, data.name)) {
+      return res.status(409).json({ error: "A food package with this name already exists for this property" });
+    }
+    const foodPackage = await FoodPackage.create({
+      ...data,
+      property: propertyId,
+      createdBy: req.user?._id,
+      updatedBy: req.user?._id
+    });
+    return res.status(201).json({ message: "Food package created successfully", foodPackage });
+  } catch (err) {
+    return handleFoodPackageWriteError(res, err, "Failed to create food package");
+  }
+};
+
+/**
+ * PUT /api/events/admin/food-packages/:id
+ * Update package details without changing activation status.
+ */
+exports.updateFoodPackage = async (req, res) => {
+  const propertyId = getFoodPackageProperty(req, res);
+  if (!propertyId) return;
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid food package ID" });
+  }
+
+  const { data, error } = normalizeFoodPackageInput(req.body, { partial: true });
+  if (error) return res.status(400).json({ error });
+
+  try {
+    const foodPackage = await FoodPackage.findOne({ _id: id, property: propertyId });
+    if (!foodPackage) return res.status(404).json({ error: "Food package not found" });
+    if (data.name && await findDuplicateFoodPackage(propertyId, data.name, foodPackage._id)) {
+      return res.status(409).json({ error: "A food package with this name already exists for this property" });
+    }
+
+    Object.assign(foodPackage, data, { updatedBy: req.user?._id });
+    await foodPackage.save();
+    return res.json({ message: "Food package updated successfully", foodPackage });
+  } catch (err) {
+    return handleFoodPackageWriteError(res, err, "Failed to update food package");
+  }
+};
+
+/**
+ * PATCH /api/events/admin/food-packages/:id/status
+ * Activate or deactivate a food package without deleting it.
+ */
+exports.updateFoodPackageStatus = async (req, res) => {
+  const propertyId = getFoodPackageProperty(req, res);
+  if (!propertyId) return;
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid food package ID" });
+  }
+  if (typeof req.body?.isActive !== "boolean") {
+    return res.status(400).json({ error: "isActive must be a boolean" });
+  }
+
+  try {
+    const foodPackage = await FoodPackage.findOne({ _id: id, property: propertyId });
+    if (!foodPackage) return res.status(404).json({ error: "Food package not found" });
+    foodPackage.isActive = req.body.isActive;
+    foodPackage.updatedBy = req.user?._id;
+    await foodPackage.save();
+    return res.json({
+      message: `Food package ${foodPackage.isActive ? "activated" : "deactivated"} successfully`,
+      foodPackage
+    });
+  } catch (err) {
+    return handleFoodPackageWriteError(res, err, "Failed to update food package status");
+  }
+};

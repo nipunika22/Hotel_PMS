@@ -5,7 +5,11 @@ const Reservation = require("../models/Reservation");
 const Booking = require("../models/Booking");
 const GuestExpense = require("../models/GuestExpense");
 const Guest = require("../models/Guest");
-const { runWithOptionalTransaction } = require("../utils/transactionHelper");
+const Payment = require("../models/Payment");
+const EventBooking = require("../models/EventBooking");
+const Property = require("../models/Property");
+const EventVenue = require("../models/EventVenue");
+const { runWithOptionalTransaction, withRoomLock } = require("../utils/transactionHelper");
 const { getActivePropertyId } = require("../middleware/propertyContext");
 
 /**
@@ -542,9 +546,150 @@ async function syncAllBilledExpensesForReservation(reservationId, staffUserId = 
   return await runWithOptionalTransaction(runner);
 }
 
+async function getOrCreateInvoiceForEventBooking(eventBookingId, staffUserId) {
+  return withRoomLock(eventBookingId, async () => {
+    const existing = await Invoice.findOne({ eventBooking: eventBookingId });
+    if (existing) return existing;
+
+    const booking = await EventBooking.findById(eventBookingId);
+    if (!booking) {
+      const error = new Error("Event booking not found");
+      error.statusCode = 404;
+      throw error;
+    }
+    if (booking.status !== "COMPLETED" || booking.billingStatus !== "FINALIZED" || booking.paymentStatus !== "PAID") {
+      const error = new Error("A paid, finalized event bill is required to generate an invoice");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const ledgerPayments = await Payment.find({
+      eventBooking: booking._id,
+      purpose: "event_booking",
+      paymentStatus: { $in: ["completed", "partially_refunded"] }
+    }).sort({ paymentDate: -1, createdAt: -1 });
+    const totalPaid = ledgerPayments.reduce((sum, payment) => (
+      sum + Math.max(0, Number(payment.amount || 0) - Number(payment.refundAmount || 0))
+    ), 0);
+    if (totalPaid < Number(booking.finalPrice || 0)) {
+      const error = new Error("The shared payment ledger does not show full settlement");
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const property = await Property.findById(booking.property).select("name address city country contactPhone contactEmail images currency");
+    const venue = booking.venue
+      ? await EventVenue.findOne({ _id: booking.venue, property: booking.property }).select("location")
+      : null;
+    const payment = ledgerPayments[0];
+    const eventDate = new Date(`${booking.date}T00:00:00`);
+    const venueRentalFee = Number(booking.basePriceSnapshot || 0) + Number(booking.packagePriceSnapshot || 0);
+    const additionalServices = (booking.additionalServiceSnapshots || []).map((service) => ({
+      description: service.name,
+      quantity: 1,
+      unitPrice: Number(service.amount || 0),
+      amount: Number(service.amount || 0)
+    }));
+    if (additionalServices.length === 0 && Number(booking.additionalServiceTotal || 0) > 0) {
+      additionalServices.push({
+        description: (booking.additionalServiceNames || []).join(", ") || "Additional services",
+        quantity: 1,
+        unitPrice: Number(booking.additionalServiceTotal),
+        amount: Number(booking.additionalServiceTotal)
+      });
+    }
+    const additionalExpenses = (booking.additionalExpenses || []).map((expense) => ({
+      description: expense.name,
+      quantity: Number(expense.quantity),
+      unitPrice: Number(expense.unitPrice),
+      amount: Number(expense.lineTotal)
+    }));
+    const eventSnapshot = {
+      confirmationNumber: booking.confirmationNumber,
+      customerName: booking.customerName,
+      email: booking.email,
+      phone: booking.phone,
+      eventType: booking.eventType,
+      venueName: booking.venueName,
+      venueLocation: venue?.location || "",
+      eventDate: booking.date,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      actualGuestCount: booking.actualGuestCount,
+      foodPackageName: booking.foodPackageName,
+      foodPackageDescription: booking.foodPackageDescription,
+      foodPackageItems: booking.foodPackageFoodItems || [],
+      foodPricePerPerson: booking.foodPricePerPersonSnapshot,
+      venueRentalFee,
+      foodCost: booking.finalFoodCost,
+      additionalServices,
+      additionalExpenses,
+      paymentMethod: payment.paymentMethod,
+      paymentReference: payment.transactionId || payment.paymentReference,
+      paymentDate: payment.paymentDate,
+      propertyName: property?.name || "Hotel",
+      propertyAddress: [property?.address, property?.city, property?.country].filter(Boolean).join(", "),
+      propertyPhone: property?.contactPhone || "",
+      propertyEmail: property?.contactEmail || "",
+      propertyLogo: property?.images?.[0] || ""
+    };
+    const extraExpenses = [
+      { category: "Event Food", description: `${booking.foodPackageName} (${booking.actualGuestCount} guests)`, amount: Number(booking.finalFoodCost || 0) },
+      ...additionalServices.map((item) => ({ category: "Additional Service", description: item.description, amount: item.amount })),
+      ...additionalExpenses.map((item) => ({ category: "Additional Event Expense", description: item.description, amount: item.amount }))
+    ];
+
+    const invoice = new Invoice({
+      property: booking.property,
+      eventBooking: booking._id,
+      eventSnapshot,
+      invoiceDate: new Date(),
+      checkInDate: eventDate,
+      checkOutDate: eventDate,
+      numberOfNights: 0,
+      roomCharges: venueRentalFee,
+      extraExpenses,
+      totalExtraExpenses: extraExpenses.reduce((sum, item) => sum + Number(item.amount || 0), 0),
+      subtotal: Number(booking.finalPrice),
+      taxPercentage: 0,
+      taxAmount: 0,
+      discountAmount: 0,
+      totalAmount: Number(booking.finalPrice),
+      advancePaid: totalPaid,
+      totalPaid,
+      balanceDue: Math.max(0, Number(booking.finalPrice) - totalPaid),
+      paymentStatus: "Paid",
+      status: "Paid",
+      payments: ledgerPayments.map((item) => ({
+        paymentDate: item.paymentDate,
+        amount: Number(item.amount || 0) - Number(item.refundAmount || 0),
+        paymentMethod: item.paymentMethod,
+        transactionId: item.transactionId || item.paymentReference,
+        notes: item.notes || ""
+      })),
+      generatedBy: staffUserId
+    });
+
+    try {
+      await invoice.save();
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      const duplicate = await Invoice.findOne({ eventBooking: booking._id });
+      if (!duplicate) throw error;
+      return duplicate;
+    }
+    await Payment.updateMany(
+      { eventBooking: booking._id, purpose: "event_booking" },
+      { $set: { invoice: invoice._id } }
+    );
+    return invoice;
+  });
+}
+
 module.exports = {
   recalculateInvoiceTotals,
   getOrCreateInvoiceForReservation,
+  getOrCreateInvoiceForEventBooking,
   addExpenseToBill,
   removeExpenseFromBill,
   syncAllBilledExpensesForReservation

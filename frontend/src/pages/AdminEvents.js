@@ -1,5 +1,5 @@
 // frontend/src/pages/AdminEvents.js
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   FaCalendarAlt, 
   FaUsers, 
@@ -29,27 +29,99 @@ import {
   FaSave,
   FaShieldAlt,
   FaListUl,
+  FaChartLine,
+  FaMoneyBillWave,
+  FaFileInvoiceDollar,
+  FaBroom,
 } from 'react-icons/fa';
 import { eventAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
 import { filterVenueBookings, getBookingDateKey, getVenueCalendarDates } from '../utils/venueSchedule';
 import { toast } from 'react-toastify';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, isSameMonth, isToday } from 'date-fns';
+import { Chart, registerables } from 'chart.js';
 import './AdminEvents.css';
 import './AdminPMS.css';
 import './RestaurantExperience.css';
 
+Chart.register(...registerables);
+
+const EventDashboardCharts = ({ stats }) => {
+  const monthlyRef = useRef(null);
+  const bookingStatusRef = useRef(null);
+  const eventTypeRef = useRef(null);
+  const venueRef = useRef(null);
+
+  useEffect(() => {
+    const instances = [];
+    const palette = ['#B68C48', '#244436', '#2563EB', '#9333EA', '#DC2626', '#0891B2'];
+    const createChart = (ref, type, labels, values, label) => {
+      if (!ref.current) return;
+      instances.push(new Chart(ref.current, {
+        type,
+        data: {
+          labels,
+          datasets: [{
+            label,
+            data: values,
+            backgroundColor: type === 'line' ? 'rgba(182, 140, 72, 0.18)' : palette,
+            borderColor: type === 'line' ? '#B68C48' : '#FFFFFF',
+            borderWidth: type === 'line' ? 2 : 1,
+            fill: type === 'line',
+            tension: 0.3
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: type !== 'bar', position: 'bottom' } },
+          scales: type === 'doughnut' ? {} : {
+            y: { beginAtZero: true, ticks: { callback: (value) => `${Number(value).toLocaleString()}` } }
+          }
+        }
+      }));
+    };
+
+    const monthly = stats?.monthlyEventRevenue || [];
+    createChart(monthlyRef, 'line', monthly.map((item) => item._id), monthly.map((item) => item.revenue), 'LKR received');
+    const statuses = stats?.bookingStatusDistribution || [];
+    createChart(bookingStatusRef, 'doughnut', statuses.map((item) => item._id), statuses.map((item) => item.count), 'Bookings');
+    const types = stats?.revenueByEventType || [];
+    createChart(eventTypeRef, 'bar', types.map((item) => item._id || 'Other'), types.map((item) => item.revenue), 'Finalized sales (LKR)');
+    const venues = stats?.revenueByVenue || [];
+    createChart(venueRef, 'bar', venues.map((item) => item._id || 'Unspecified'), venues.map((item) => item.revenue), 'Finalized sales (LKR)');
+    return () => instances.forEach((instance) => instance.destroy());
+  }, [stats]);
+
+  return (
+    <div className="evt-dashboard-chart-grid">
+      <section className="evt-dashboard-chart-card"><h3>Monthly Event Revenue Received</h3>{stats?.monthlyEventRevenue?.length ? <div className="evt-dashboard-canvas"><canvas ref={monthlyRef} /></div> : <p>No completed event payments in this period.</p>}</section>
+      <section className="evt-dashboard-chart-card"><h3>Booking Status Distribution</h3>{stats?.bookingStatusDistribution?.length ? <div className="evt-dashboard-canvas"><canvas ref={bookingStatusRef} /></div> : <p>No event bookings in this period.</p>}</section>
+      <section className="evt-dashboard-chart-card"><h3>Finalized Sales by Event Type</h3>{stats?.revenueByEventType?.length ? <div className="evt-dashboard-canvas"><canvas ref={eventTypeRef} /></div> : <p>No finalized event bills in this period.</p>}</section>
+      <section className="evt-dashboard-chart-card"><h3>Finalized Sales by Venue</h3>{stats?.revenueByVenue?.length ? <div className="evt-dashboard-canvas"><canvas ref={venueRef} /></div> : <p>No finalized event bills in this period.</p>}</section>
+    </div>
+  );
+};
+
 const AdminEvents = () => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const userRole = (user?.role || '').toLowerCase().trim();
   const canManage = ['super_admin', 'admin', 'manager', 'staff'].includes(userRole);
   const canDelete = ['super_admin', 'admin', 'manager'].includes(userRole);
+  const canFinalizeEvent = ['super_admin', 'admin', 'manager'].includes(userRole);
+  const canManageFoodPackages = ['super_admin', 'admin', 'manager'].includes(userRole);
 
   const [activeTab, setActiveTab] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get('tab');
-    return ['bookings', 'schedule', 'events', 'venues'].includes(requested) ? requested : 'bookings';
+    return ['bookings', 'schedule', 'events', 'venues', 'food-packages'].includes(requested) ? requested : 'bookings';
   });
   const [stats, setStats] = useState(null);
+  const [statsError, setStatsError] = useState('');
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [dashboardDateFrom, setDashboardDateFrom] = useState('');
+  const [dashboardDateTo, setDashboardDateTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -58,6 +130,8 @@ const AdminEvents = () => {
   // ---------------------------------------------------------------------------
   const [bookings, setBookings] = useState([]);
   const [bookingStatusFilter, setBookingStatusFilter] = useState('ALL');
+  const [bookingBillingFilter, setBookingBillingFilter] = useState('ALL');
+  const [bookingPaymentFilter, setBookingPaymentFilter] = useState('ALL');
   const [bookingVenueFilter, setBookingVenueFilter] = useState('ALL');
   const [bookingTypeFilter, setBookingTypeFilter] = useState('ALL');
   const [bookingDateFilter, setBookingDateFilter] = useState('');
@@ -70,6 +144,21 @@ const AdminEvents = () => {
   const [statusUpdateNotes, setStatusUpdateNotes] = useState('');
   const [statusActionLoading, setStatusActionLoading] = useState(false);
   const [conflictErrorNotice, setConflictErrorNotice] = useState(null);
+  const [finalBillModal, setFinalBillModal] = useState(null);
+  const [finalBillForm, setFinalBillForm] = useState({ actualGuestCount: '', additionalExpenses: [] });
+  const [finalBillSaving, setFinalBillSaving] = useState(false);
+  const [eventPaymentModal, setEventPaymentModal] = useState(null);
+  const [eventPaymentForm, setEventPaymentForm] = useState({
+    amount: '',
+    paymentMethod: 'Cash',
+    paymentDate: format(new Date(), 'yyyy-MM-dd'),
+    transactionReference: '',
+    notes: ''
+  });
+  const [eventPaymentSaving, setEventPaymentSaving] = useState(false);
+  const [eventPaymentConfirmed, setEventPaymentConfirmed] = useState(false);
+  const [eventInvoiceLoading, setEventInvoiceLoading] = useState(false);
+  const [housekeepingRetryLoading, setHousekeepingRetryLoading] = useState(false);
 
   // Consequential confirmation modal (for CONFIRMED or COMPLETED)
   const [confirmActionModal, setConfirmActionModal] = useState(null); // { type: 'CONFIRMED' | 'COMPLETED', booking: {...} }
@@ -152,6 +241,26 @@ const AdminEvents = () => {
   const [selectedVenueDetailsModal, setSelectedVenueDetailsModal] = useState(null);
   const [savingVenue, setSavingVenue] = useState(false);
 
+  // ---------------------------------------------------------------------------
+  // FOOD PACKAGES: PROPERTY-WIDE CATERING CATALOG
+  // ---------------------------------------------------------------------------
+  const [foodPackages, setFoodPackages] = useState([]);
+  const [foodPackagesLoading, setFoodPackagesLoading] = useState(false);
+  const [foodPackagesError, setFoodPackagesError] = useState('');
+  const [showFoodPackageModal, setShowFoodPackageModal] = useState(false);
+  const [editingFoodPackageId, setEditingFoodPackageId] = useState(null);
+  const [foodPackageError, setFoodPackageError] = useState('');
+  const [foodPackageForm, setFoodPackageForm] = useState({
+    name: '',
+    description: '',
+    pricePerPerson: '',
+    foodItems: [''],
+    isActive: true
+  });
+  const [foodPackageErrors, setFoodPackageErrors] = useState({});
+  const [savingFoodPackage, setSavingFoodPackage] = useState(false);
+  const [updatingFoodPackageId, setUpdatingFoodPackageId] = useState(null);
+
   const [newPackageInput, setNewPackageInput] = useState({
     name: '',
     event: 'Weddings & occasions',
@@ -197,11 +306,14 @@ const AdminEvents = () => {
         if (destructiveModal) setDestructiveModal(null);
         else if (confirmActionModal) setConfirmActionModal(null);
         else if (actionPromptModal) setActionPromptModal(null);
+        else if (eventPaymentModal) setEventPaymentModal(null);
+        else if (finalBillModal) setFinalBillModal(null);
         else if (selectedBookingModal) setSelectedBookingModal(null);
         else if (showEventModal) setShowEventModal(false);
         else if (selectedEventDetailsModal) setSelectedEventDetailsModal(null);
         else if (showVenueModal) setShowVenueModal(false);
         else if (selectedVenueDetailsModal) setSelectedVenueDetailsModal(null);
+        else if (showFoodPackageModal) setShowFoodPackageModal(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -210,11 +322,14 @@ const AdminEvents = () => {
     destructiveModal,
     confirmActionModal,
     actionPromptModal,
+    eventPaymentModal,
+    finalBillModal,
     selectedBookingModal,
     showEventModal,
     selectedEventDetailsModal,
     showVenueModal,
-    selectedVenueDetailsModal
+    selectedVenueDetailsModal,
+    showFoodPackageModal
   ]);
 
   // ---------------------------------------------------------------------------
@@ -233,6 +348,8 @@ const AdminEvents = () => {
       loadEvents();
     } else if (activeTab === 'venues') {
       loadVenues();
+    } else if (activeTab === 'food-packages') {
+      loadFoodPackages();
     }
   }, [activeTab]);
 
@@ -250,7 +367,8 @@ const AdminEvents = () => {
         loadBookings(), 
         loadVenues(), 
         loadEvents(),
-        loadScheduleBookings(scheduleDate, scheduleViewMode)
+        loadScheduleBookings(scheduleDate, scheduleViewMode),
+        loadFoodPackages()
       ]);
     } catch (err) {
       console.error('Failed to load initial event data:', err);
@@ -267,7 +385,8 @@ const AdminEvents = () => {
         loadBookings(), 
         loadVenues(), 
         loadEvents(),
-        loadScheduleBookings(scheduleDate, scheduleViewMode)
+        loadScheduleBookings(scheduleDate, scheduleViewMode),
+        loadFoodPackages()
       ]);
       toast.success('All Events & Banquets data refreshed');
     } catch (err) {
@@ -277,18 +396,31 @@ const AdminEvents = () => {
     }
   };
 
-  const loadStats = async () => {
+  const loadStats = async (dateOverrides = {}) => {
+    setStatsLoading(true);
+    setStatsError('');
     try {
-      const res = await eventAPI.getDashboardStats();
+      const params = {};
+      const dateFrom = dateOverrides.dateFrom !== undefined ? dateOverrides.dateFrom : dashboardDateFrom;
+      const dateTo = dateOverrides.dateTo !== undefined ? dateOverrides.dateTo : dashboardDateTo;
+      if (dateFrom) params.dateFrom = dateFrom;
+      if (dateTo) params.dateTo = dateTo;
+      const res = await eventAPI.getDashboardStats(params);
       setStats(res.data);
     } catch (err) {
-      console.warn('Dashboard stats fetch notice:', err.message);
+      const message = err.response?.data?.error || 'Failed to load event dashboard data';
+      setStatsError(message);
+      toast.error(message);
+    } finally {
+      setStatsLoading(false);
     }
   };
 
   const loadBookings = async (overrides = {}) => {
     try {
       const status = overrides.status !== undefined ? overrides.status : bookingStatusFilter;
+      const billingStatus = overrides.billingStatus !== undefined ? overrides.billingStatus : bookingBillingFilter;
+      const paymentStatus = overrides.paymentStatus !== undefined ? overrides.paymentStatus : bookingPaymentFilter;
       const venue = overrides.venue !== undefined ? overrides.venue : bookingVenueFilter;
       const eventType = overrides.eventType !== undefined ? overrides.eventType : bookingTypeFilter;
       const date = overrides.date !== undefined ? overrides.date : bookingDateFilter;
@@ -296,6 +428,8 @@ const AdminEvents = () => {
 
       const params = {};
       if (status !== 'ALL') params.status = status;
+      if (billingStatus !== 'ALL') params.billingStatus = billingStatus;
+      if (paymentStatus !== 'ALL') params.paymentStatus = paymentStatus;
       if (venue !== 'ALL') params.venue = venue;
       if (eventType !== 'ALL') params.eventType = eventType;
       if (date) params.date = date;
@@ -358,6 +492,107 @@ const AdminEvents = () => {
     }
   };
 
+  const loadFoodPackages = async () => {
+    try {
+      setFoodPackagesLoading(true);
+      setFoodPackagesError('');
+      const res = await eventAPI.getAdminFoodPackages();
+      setFoodPackages(res.data || []);
+    } catch (err) {
+      const message = err.response?.data?.error || 'Failed to load food packages';
+      setFoodPackagesError(message);
+      toast.error(message);
+    } finally {
+      setFoodPackagesLoading(false);
+    }
+  };
+
+  const openFoodPackageForm = (foodPackage = null) => {
+    setEditingFoodPackageId(foodPackage?._id || null);
+    setFoodPackageForm(foodPackage ? {
+      name: foodPackage.name || '',
+      description: foodPackage.description || '',
+      pricePerPerson: String(foodPackage.pricePerPerson ?? ''),
+      foodItems: foodPackage.foodItems?.length ? [...foodPackage.foodItems] : [''],
+      isActive: foodPackage.isActive !== false
+    } : {
+      name: '',
+      description: '',
+      pricePerPerson: '',
+      foodItems: [''],
+      isActive: true
+    });
+    setFoodPackageErrors({});
+    setFoodPackageError('');
+    setShowFoodPackageModal(true);
+  };
+
+  const validateFoodPackageForm = () => {
+    const errors = {};
+    if (!foodPackageForm.name.trim()) errors.name = 'Package name is required.';
+    const price = Number(foodPackageForm.pricePerPerson);
+    if (!foodPackageForm.pricePerPerson || !Number.isFinite(price) || price <= 0) {
+      errors.pricePerPerson = 'Enter a price greater than zero.';
+    }
+    if (!foodPackageForm.foodItems.some((item) => item.trim())) {
+      errors.foodItems = 'Add at least one food item.';
+    }
+    setFoodPackageErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const handleSubmitFoodPackage = async (event) => {
+    event.preventDefault();
+    if (!validateFoodPackageForm()) return;
+
+    const payload = {
+      name: foodPackageForm.name.trim(),
+      description: foodPackageForm.description.trim(),
+      pricePerPerson: Number(foodPackageForm.pricePerPerson),
+      foodItems: foodPackageForm.foodItems.map((item) => item.trim()).filter(Boolean)
+    };
+
+    try {
+      setSavingFoodPackage(true);
+      setFoodPackageError('');
+      if (editingFoodPackageId) {
+        await eventAPI.updateFoodPackage(editingFoodPackageId, payload);
+        toast.success('Food package updated successfully');
+      } else {
+        await eventAPI.createFoodPackage({ ...payload, isActive: foodPackageForm.isActive });
+        toast.success('Food package created successfully');
+      }
+      setShowFoodPackageModal(false);
+      await loadFoodPackages();
+    } catch (err) {
+      const message = err.response?.data?.error || 'Failed to save food package';
+      setFoodPackageError(message);
+      toast.error(message);
+    } finally {
+      setSavingFoodPackage(false);
+    }
+  };
+
+  const handleFoodPackageStatusChange = async (foodPackage) => {
+    const nextStatus = !foodPackage.isActive;
+    const action = nextStatus ? 'activate' : 'deactivate';
+    if (!window.confirm(`Are you sure you want to ${action} "${foodPackage.name}"?`)) return;
+
+    try {
+      setUpdatingFoodPackageId(foodPackage._id);
+      setFoodPackageError('');
+      await eventAPI.updateFoodPackageStatus(foodPackage._id, nextStatus);
+      toast.success(`Food package ${nextStatus ? 'activated' : 'deactivated'} successfully`);
+      await loadFoodPackages();
+    } catch (err) {
+      const message = err.response?.data?.error || `Failed to ${action} food package`;
+      setFoodPackageError(message);
+      toast.error(message);
+    } finally {
+      setUpdatingFoodPackageId(null);
+    }
+  };
+
   // ---------------------------------------------------------------------------
   // BOOKINGS: STATUS WORKFLOW & CONFLICT RESOLUTION
   // ---------------------------------------------------------------------------
@@ -415,6 +650,147 @@ const AdminEvents = () => {
       toast.error(err.response?.data?.error || 'Failed to update notes');
     } finally {
       setStatusActionLoading(false);
+    }
+  };
+
+  const openFinalBillModal = (booking, mode = 'finalize') => {
+    setFinalBillForm({
+      actualGuestCount: booking.actualGuestCount ?? booking.guestCount ?? '',
+      correctionReason: '',
+      additionalExpenses: (booking.additionalExpenses || []).map((expense) => ({
+        name: expense.name || '',
+        quantity: expense.quantity ?? 1,
+        unitPrice: expense.unitPrice ?? '',
+        notes: expense.notes || ''
+      }))
+    });
+    setFinalBillModal({ booking, mode });
+  };
+
+  const updateFinalBillExpense = (index, field, value) => {
+    setFinalBillForm((previous) => ({
+      ...previous,
+      additionalExpenses: previous.additionalExpenses.map((expense, rowIndex) =>
+        rowIndex === index ? { ...expense, [field]: value } : expense
+      )
+    }));
+  };
+
+  const finalBillActualGuests = Number(finalBillForm.actualGuestCount || 0);
+  const finalBillFoodCost = finalBillModal
+    ? finalBillActualGuests * Number(finalBillModal.booking.foodPricePerPersonSnapshot || 0)
+    : 0;
+  const finalBillAdditionalExpenses = finalBillForm.additionalExpenses.reduce(
+    (sum, expense) => sum + (Number(expense.quantity || 0) * Number(expense.unitPrice || 0)),
+    0
+  );
+  const finalBillTotal = finalBillModal
+    ? Number(finalBillModal.booking.basePriceSnapshot || 0)
+      + Number(finalBillModal.booking.packagePriceSnapshot || 0)
+      + finalBillFoodCost
+      + Number(finalBillModal.booking.additionalServiceTotal || 0)
+      + finalBillAdditionalExpenses
+    : 0;
+
+  const submitFinalBill = async (event) => {
+    event.preventDefault();
+    if (!finalBillModal) return;
+    try {
+      setFinalBillSaving(true);
+      const payload = {
+        actualGuestCount: Number(finalBillForm.actualGuestCount),
+        additionalExpenses: finalBillForm.additionalExpenses
+      };
+      const response = finalBillModal.mode === 'correct'
+        ? await eventAPI.correctFinalBill(finalBillModal.booking._id, {
+            ...payload,
+            correctionReason: finalBillForm.correctionReason
+          })
+        : await eventAPI.finalizeBooking(finalBillModal.booking._id, payload);
+      const updatedBooking = response.data?.booking;
+      if (updatedBooking) setSelectedBookingModal(updatedBooking);
+      setFinalBillModal(null);
+      toast.success(response.data?.message || 'Final bill saved');
+      await Promise.all([loadBookings(), loadStats()]);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to save the final event bill');
+    } finally {
+      setFinalBillSaving(false);
+    }
+  };
+
+  const openEventPaymentModal = (booking) => {
+    const paidAmount = Number(booking.paidAmount || 0);
+    setEventPaymentForm({
+      amount: Math.max(0, Number(booking.finalPrice || 0) - paidAmount),
+      paymentMethod: 'Cash',
+      paymentDate: format(new Date(), 'yyyy-MM-dd'),
+      transactionReference: '',
+      notes: ''
+    });
+    setEventPaymentConfirmed(false);
+    setEventPaymentModal(booking);
+  };
+
+  const submitEventPayment = async (event) => {
+    event.preventDefault();
+    if (!eventPaymentModal || eventPaymentSaving) return;
+    setEventPaymentSaving(true);
+    try {
+      const response = await eventAPI.recordEventPayment(eventPaymentModal._id, {
+        amount: Number(eventPaymentForm.amount),
+        paymentMethod: eventPaymentForm.paymentMethod,
+        paymentDate: eventPaymentForm.paymentDate,
+        transactionReference: eventPaymentForm.transactionReference.trim() || undefined,
+        notes: eventPaymentForm.notes.trim() || undefined
+      });
+      if (response.data?.booking) setSelectedBookingModal(response.data.booking);
+      setEventPaymentModal(null);
+      const warnings = response.data?.followUpErrors || [];
+      if (warnings.length) toast.warning(`Payment recorded. ${warnings.join(' ')}`);
+      else toast.success('Full event payment recorded');
+      await Promise.all([loadBookings(), loadStats()]);
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to record event payment');
+    } finally {
+      setEventPaymentSaving(false);
+    }
+  };
+
+  const openEventInvoice = async (booking) => {
+    if (eventInvoiceLoading) return;
+    setEventInvoiceLoading(true);
+    try {
+      const response = await eventAPI.getAdminEventInvoice(booking._id);
+      navigate(`/invoices/${response.data.invoice._id}`);
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to load the paid event invoice');
+    } finally {
+      setEventInvoiceLoading(false);
+    }
+  };
+
+  const retryEventHousekeeping = async (booking) => {
+    if (housekeepingRetryLoading) return;
+    setHousekeepingRetryLoading(true);
+    try {
+      const response = await eventAPI.retryEventHousekeeping(booking._id);
+      const task = response.data.task;
+      const housekeepingStatus = {
+        Assigned: 'ASSIGNED',
+        'In Progress': 'IN_PROGRESS',
+        Completed: 'COMPLETED',
+        Inspected: 'COMPLETED'
+      }[task.status] || 'PENDING';
+      setSelectedBookingModal((previous) => previous?._id === booking._id
+        ? { ...previous, housekeepingTask: task._id, housekeepingStatus }
+        : previous);
+      toast.success('Venue cleaning task is available in Housekeeping');
+      await loadBookings();
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to create venue cleaning task');
+    } finally {
+      setHousekeepingRetryLoading(false);
     }
   };
 
@@ -968,6 +1344,11 @@ const AdminEvents = () => {
               <FaPlus /> Add Venue / Hall
             </button>
           )}
+          {canManageFoodPackages && activeTab === 'food-packages' && (
+            <button type="button" className="pms-btn pms-btn-primary" onClick={() => openFoodPackageForm()}>
+              <FaPlus /> Add Food Package
+            </button>
+          )}
         </div>
       </div>
 
@@ -1094,6 +1475,87 @@ const AdminEvents = () => {
         </div>
       </div>
 
+      <h2 className="evt-dashboard-section-title">Booking & Billing Overview</h2>
+      <div className="pms-stats-grid evt-billing-stats-grid">
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Total Bookings</span><div className="pms-stat-icon pms-stat-icon-blue"><FaUsers /></div></div>
+          <div className="pms-stat-value">{stats?.totalEventBookings ?? 0}</div>
+          <div className="pms-stat-footer">All event booking requests</div>
+        </div>
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Completed Events</span><div className="pms-stat-icon pms-stat-icon-emerald"><FaCheckCircle /></div></div>
+          <div className="pms-stat-value">{stats?.completedBookings ?? 0}</div>
+          <div className="pms-stat-footer">Events marked complete</div>
+        </div>
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Cancelled Bookings</span><div className="pms-stat-icon pms-stat-icon-amber"><FaTimes /></div></div>
+          <div className="pms-stat-value">{stats?.cancelledBookings ?? 0}</div>
+          <div className="pms-stat-footer">Cancelled event reservations</div>
+        </div>
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Finalized Event Sales</span><div className="pms-stat-icon pms-stat-icon-indigo"><FaChartLine /></div></div>
+          <div className="pms-stat-value evt-kpi-currency">LKR {Number(stats?.totalEventSales ?? 0).toLocaleString()}</div>
+          <div className="pms-stat-footer">Finalized bills, excluding cancelled events</div>
+        </div>
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Outstanding Event Balance</span><div className="pms-stat-icon pms-stat-icon-amber"><FaClock /></div></div>
+          <div className="pms-stat-value evt-kpi-currency">LKR {Number(stats?.outstandingEventPayments ?? 0).toLocaleString()}</div>
+          <div className="pms-stat-footer">Unpaid balances on finalized bills</div>
+        </div>
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Received Event Revenue</span><div className="pms-stat-icon pms-stat-icon-emerald"><FaMoneyBillWave /></div></div>
+          <div className="pms-stat-value evt-kpi-currency">LKR {Number(stats?.receivedEventRevenue ?? 0).toLocaleString()}</div>
+          <div className="pms-stat-footer">Completed ledger payments, net of refunds</div>
+        </div>
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Fully Paid Events</span><div className="pms-stat-icon pms-stat-icon-emerald"><FaCheckCircle /></div></div>
+          <div className="pms-stat-value">{stats?.paidEvents ?? 0}</div>
+          <div className="pms-stat-footer">Finalized bills paid in full</div>
+        </div>
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Unpaid Finalized Bills</span><div className="pms-stat-icon pms-stat-icon-amber"><FaExclamationTriangle /></div></div>
+          <div className="pms-stat-value">{stats?.unpaidEvents ?? 0}</div>
+          <div className="pms-stat-footer">Awaiting event payment</div>
+        </div>
+        <div className="pms-stat-card evt-static-kpi">
+          <div className="pms-stat-header"><span className="pms-stat-label">Pending Venue Cleaning</span><div className="pms-stat-icon pms-stat-icon-indigo"><FaBroom /></div></div>
+          <div className="pms-stat-value">{stats?.pendingVenueCleaningTasks ?? 0}</div>
+          <div className="pms-stat-footer">Post-event housekeeping tasks</div>
+        </div>
+      </div>
+
+      <div className="evt-dashboard-report-toolbar">
+        <h2 className="evt-dashboard-section-title">Event Revenue &amp; Operations</h2>
+        <div className="evt-dashboard-date-filters">
+          <label>From <input type="date" value={dashboardDateFrom} max={dashboardDateTo || undefined} onChange={(event) => setDashboardDateFrom(event.target.value)} /></label>
+          <label>To <input type="date" value={dashboardDateTo} min={dashboardDateFrom || undefined} onChange={(event) => setDashboardDateTo(event.target.value)} /></label>
+          <button type="button" className="pms-btn pms-btn-secondary" disabled={statsLoading} onClick={() => loadStats()}>{statsLoading ? 'Loading...' : 'Apply Dates'}</button>
+          {(dashboardDateFrom || dashboardDateTo) && <button type="button" className="pms-btn pms-btn-secondary" disabled={statsLoading} onClick={() => { setDashboardDateFrom(''); setDashboardDateTo(''); loadStats({ dateFrom: '', dateTo: '' }); }}>Clear</button>}
+        </div>
+      </div>
+      {statsError && <div className="evt-dashboard-error" role="alert">{statsError} <button type="button" onClick={() => loadStats()}>Retry</button></div>}
+      {stats && <EventDashboardCharts stats={stats} />}
+      <div className="evt-dashboard-chart-card evt-recent-payments">
+        <h3>Recent Event Payments</h3>
+        {stats?.recentEventPayments?.length ? (
+          <div className="table-container">
+            <table className="table">
+              <thead><tr><th>Payment</th><th>Booking</th><th>Date</th><th>Method</th><th>Status</th><th style={{ textAlign: 'right' }}>Net received</th></tr></thead>
+              <tbody>{stats.recentEventPayments.map((payment) => (
+                <tr key={payment._id}>
+                  <td>{payment.paymentReference}</td>
+                  <td>{payment.eventBooking?.confirmationNumber || 'Event booking'}</td>
+                  <td>{payment.paymentDate ? format(new Date(payment.paymentDate), 'MMM d, yyyy') : '—'}</td>
+                  <td>{payment.paymentMethod || '—'}</td>
+                  <td>{payment.paymentStatus}</td>
+                  <td style={{ textAlign: 'right' }}>{payment.currency || 'LKR'} {Math.max(0, Number(payment.amount || 0) - Number(payment.refundAmount || 0)).toLocaleString()}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p>No event payments recorded in this period.</p>}
+      </div>
+
       {/* ===================================================================== */}
       {/* 3. NAVIGATION TABS BAR */}
       {/* ===================================================================== */}
@@ -1128,6 +1590,14 @@ const AdminEvents = () => {
           onClick={() => setActiveTab('venues')}
         >
           <FaMapMarkerAlt /> Venues & Spaces ({venues.length})
+        </button>
+
+        <button
+          type="button"
+          className={`pms-tab-btn ${activeTab === 'food-packages' ? 'active' : ''}`}
+          onClick={() => setActiveTab('food-packages')}
+        >
+          <FaUtensils /> Food Packages ({foodPackages.length})
         </button>
       </div>
 
@@ -1181,6 +1651,44 @@ const AdminEvents = () => {
                     <option value="COMPLETED">Completed</option>
                     <option value="CANCELLED">Cancelled</option>
                     <option value="REJECTED">Rejected</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span style={{ fontSize: '0.8rem', color: '#64748B', fontWeight: 600 }}>Billing:</span>
+                  <select
+                    className="pms-select"
+                    value={bookingBillingFilter}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBookingBillingFilter(val);
+                      loadBookings({ billingStatus: val });
+                    }}
+                  >
+                    <option value="ALL">All Billing</option>
+                    <option value="NOT_FINALIZED">Not Finalized</option>
+                    <option value="FINALIZED">Finalized</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span style={{ fontSize: '0.8rem', color: '#64748B', fontWeight: 600 }}>Payment:</span>
+                  <select
+                    className="pms-select"
+                    value={bookingPaymentFilter}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBookingPaymentFilter(val);
+                      loadBookings({ paymentStatus: val });
+                    }}
+                  >
+                    <option value="ALL">All Payments</option>
+                    <option value="UNPAID">Unpaid</option>
+                    <option value="PAID">Paid</option>
+                    <option value="PENDING">Pending</option>
+                    <option value="FAILED">Failed</option>
+                    <option value="PARTIALLY_PAID">Partially Paid</option>
+                    <option value="REFUNDED">Refunded</option>
                   </select>
                 </div>
 
@@ -1243,17 +1751,19 @@ const AdminEvents = () => {
                   />
                 </div>
 
-                {(bookingStatusFilter !== 'ALL' || bookingVenueFilter !== 'ALL' || bookingTypeFilter !== 'ALL' || bookingDateFilter || bookingSearch) && (
+                {(bookingStatusFilter !== 'ALL' || bookingBillingFilter !== 'ALL' || bookingPaymentFilter !== 'ALL' || bookingVenueFilter !== 'ALL' || bookingTypeFilter !== 'ALL' || bookingDateFilter || bookingSearch) && (
                   <button
                     type="button"
                     className="pms-btn pms-btn-sm pms-btn-secondary"
                     onClick={() => {
                       setBookingStatusFilter('ALL');
+                      setBookingBillingFilter('ALL');
+                      setBookingPaymentFilter('ALL');
                       setBookingVenueFilter('ALL');
                       setBookingTypeFilter('ALL');
                       setBookingDateFilter('');
                       setBookingSearch('');
-                      loadBookings({ status: 'ALL', venue: 'ALL', eventType: 'ALL', date: '', search: '' });
+                      loadBookings({ status: 'ALL', billingStatus: 'ALL', paymentStatus: 'ALL', venue: 'ALL', eventType: 'ALL', date: '', search: '' });
                     }}
                   >
                     Reset
@@ -1274,15 +1784,16 @@ const AdminEvents = () => {
                   <th>Venue</th>
                   <th>Requested Date & Slot</th>
                   <th>Guests</th>
-                  <th>Package / Price</th>
+                  <th>Food Package / Estimate</th>
                   <th>Status</th>
+                  <th>Billing / Payment</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {bookings.length === 0 ? (
                   <tr>
-                    <td colSpan="9" style={{ textAlign: 'center', padding: '3.5rem', color: '#64748B' }}>
+                    <td colSpan="10" style={{ textAlign: 'center', padding: '3.5rem', color: '#64748B' }}>
                       <FaInfoCircle size={28} style={{ marginBottom: '0.5rem', color: '#94A3B8' }} />
                       <div>No booking requests or enquiries match the specified filters.</div>
                     </td>
@@ -1329,9 +1840,14 @@ const AdminEvents = () => {
                         <strong>{b.guestCount}</strong>
                       </td>
                       <td>
+                        {b.foodPackageName && (
+                          <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>
+                            <FaUtensils size={10} style={{ marginRight: '3px' }} /> {b.foodPackageName}
+                          </div>
+                        )}
                         {b.selectedPackage && (
                           <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>
-                            <FaTag size={10} style={{ marginRight: '3px' }} /> {b.selectedPackage}
+                            <FaTag size={10} style={{ marginRight: '3px' }} /> Venue: {b.selectedPackage}
                           </div>
                         )}
                         {b.estimatedPrice > 0 ? (
@@ -1343,6 +1859,12 @@ const AdminEvents = () => {
                         )}
                       </td>
                       <td>{getStatusBadge(b.status)}</td>
+                      <td>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>{b.billingStatus || 'NOT_FINALIZED'}</div>
+                        <div style={{ fontSize: '0.75rem', color: b.paymentStatus === 'PAID' ? '#15803D' : '#64748B' }}>
+                          {b.paymentStatus || 'UNPAID'}
+                        </div>
+                      </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <button
                           type="button"
@@ -1352,10 +1874,10 @@ const AdminEvents = () => {
                             setStatusUpdateNotes(b.internalNotes || '');
                             setConflictErrorNotice(null);
                           }}
-                          title="View Full Details & Manage Status"
+                          title="View booking details and manage status"
                           style={{ marginRight: '0.35rem' }}
                         >
-                          <FaEye /> Review
+                          <FaEye /> View Details
                         </button>
                         {canManage && b.status === 'PENDING' && (
                           <>
@@ -1915,6 +2437,110 @@ const AdminEvents = () => {
       )}
 
       {/* ===================================================================== */}
+      {/* PROPERTY-WIDE FOOD PACKAGE CATALOG */}
+      {activeTab === 'food-packages' && (
+        <div className="pms-card">
+          <div className="pms-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+            <div>
+              <h2 style={{ margin: 0, color: 'var(--evt-forest)', fontSize: '1.1rem' }}>Food Packages</h2>
+              <p style={{ margin: '0.25rem 0 0', color: '#64748B', fontSize: '0.85rem' }}>
+                Shared across event venues for this property. Prices are per person.
+              </p>
+            </div>
+            <button type="button" className="pms-btn pms-btn-secondary" onClick={loadFoodPackages} disabled={foodPackagesLoading}>
+              <FaSync className={foodPackagesLoading ? 'fa-spin' : ''} /> Refresh
+            </button>
+          </div>
+
+          {foodPackagesError && (
+            <div role="alert" style={{ margin: '1rem', padding: '0.75rem 1rem', background: '#FEE2E2', border: '1px solid #F87171', borderRadius: '6px', color: '#991B1B' }}>
+              {foodPackagesError}
+            </div>
+          )}
+
+          {foodPackagesLoading ? (
+            <div role="status" style={{ padding: '3rem', textAlign: 'center', color: '#64748B' }}>
+              <div className="spinner" style={{ margin: '0 auto 0.75rem' }} />
+              Loading food packages...
+            </div>
+          ) : (
+            <div className="pms-table-container">
+              <table className="pms-table">
+                <thead>
+                  <tr>
+                    <th>Package</th>
+                    <th>Description</th>
+                    <th>Price per person</th>
+                    <th>Included food items</th>
+                    <th>Status</th>
+                    {canManageFoodPackages && <th style={{ textAlign: 'right' }}>Actions</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {foodPackages.length === 0 ? (
+                    <tr>
+                      <td colSpan={canManageFoodPackages ? 6 : 5} style={{ textAlign: 'center', padding: '3.5rem', color: '#64748B' }}>
+                        <FaInfoCircle size={28} style={{ marginBottom: '0.5rem', color: '#94A3B8' }} />
+                        <div>No food packages found for this property.</div>
+                        {canManageFoodPackages && (
+                          <button type="button" className="pms-btn pms-btn-primary" style={{ marginTop: '1rem' }} onClick={() => openFoodPackageForm()}>
+                            <FaPlus /> Add Food Package
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    foodPackages.map((foodPackage) => (
+                      <tr key={foodPackage._id}>
+                        <td><strong>{foodPackage.name}</strong></td>
+                        <td style={{ minWidth: '180px', whiteSpace: 'normal' }}>{foodPackage.description || '—'}</td>
+                        <td>
+                          <strong>{foodPackage.currency || 'LKR'} {Number(foodPackage.pricePerPerson).toLocaleString()}</strong>
+                        </td>
+                        <td style={{ minWidth: '200px', whiteSpace: 'normal' }}>
+                          {(foodPackage.foodItems || []).join(', ')}
+                        </td>
+                        <td>
+                          {foodPackage.isActive
+                            ? <span className="pms-pill pms-pill-success">Active</span>
+                            : <span className="pms-pill pms-pill-secondary">Inactive</span>}
+                        </td>
+                        {canManageFoodPackages && (
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              className="pms-btn pms-btn-sm pms-btn-secondary"
+                              onClick={() => openFoodPackageForm(foodPackage)}
+                              title="Edit food package"
+                              style={{ marginRight: '0.35rem' }}
+                            >
+                              <FaEdit /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="pms-btn pms-btn-sm pms-btn-secondary"
+                              onClick={() => handleFoodPackageStatusChange(foodPackage)}
+                              disabled={updatingFoodPackageId === foodPackage._id}
+                              title={foodPackage.isActive ? 'Deactivate food package' : 'Reactivate food package'}
+                            >
+                              {foodPackage.isActive ? <FaToggleOff /> : <FaToggleOn />}
+                              {updatingFoodPackageId === foodPackage._id
+                                ? 'Saving...'
+                                : foodPackage.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
       {/* TAB 4: VENUES & SPACES INVENTORY */}
       {/* ===================================================================== */}
       {activeTab === 'venues' && (
@@ -2123,19 +2749,52 @@ const AdminEvents = () => {
                 <div><strong>Customer:</strong> {selectedBookingModal.customerName}</div>
                 <div><strong>Email:</strong> {selectedBookingModal.email}</div>
                 <div><strong>Phone:</strong> {selectedBookingModal.phone}</div>
+                {selectedBookingModal.user?._id && <div><strong>Customer account:</strong> {selectedBookingModal.user._id}</div>}
                 <div><strong>Event Type:</strong> <span style={{ textTransform: 'capitalize' }}>{selectedBookingModal.eventType}</span></div>
-                <div><strong>Venue:</strong> {selectedBookingModal.venue?.name || selectedBookingModal.venueName || 'Not specified'}</div>
+                <div><strong>Venue:</strong> {selectedBookingModal.venue?.name || selectedBookingModal.venueName || 'Not specified'}{selectedBookingModal.venue?.location ? ` · ${selectedBookingModal.venue.location}` : ''}</div>
                 <div><strong>Event Date:</strong> {selectedBookingModal.date}</div>
                 <div><strong>Timings:</strong> {selectedBookingModal.startTime} – {selectedBookingModal.endTime}</div>
                 <div><strong>Expected Guests:</strong> {selectedBookingModal.guestCount}</div>
                 <div><strong>Current Status:</strong> {getStatusBadge(selectedBookingModal.status)}</div>
                 {selectedBookingModal.selectedPackage && (
-                  <div><strong>Package:</strong> {selectedBookingModal.selectedPackage}</div>
+                  <div><strong>Venue package:</strong> {selectedBookingModal.selectedPackage}</div>
+                )}
+                {selectedBookingModal.foodPackageName && (
+                  <div>
+                    <strong>Food package:</strong> {selectedBookingModal.foodPackageName}
+                    <div>{selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.foodPricePerPersonSnapshot || 0).toLocaleString()} per person · Food estimate: {selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.foodCostSnapshot || 0).toLocaleString()}</div>
+                    {selectedBookingModal.foodPackageFoodItems?.length > 0 && (
+                      <div>Included items: {selectedBookingModal.foodPackageFoodItems.join(', ')}</div>
+                    )}
+                  </div>
                 )}
                 <div><strong>Total price:</strong> {selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.estimatedPrice || 0).toLocaleString()}</div>
+                {selectedBookingModal.billingStatus === 'FINALIZED' && (
+                  <>
+                    <div><strong>Billing status:</strong> FINALIZED</div>
+                    <div><strong>Actual guests:</strong> {selectedBookingModal.actualGuestCount}</div>
+                    <div><strong>Final food cost:</strong> {selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.finalFoodCost || 0).toLocaleString()}</div>
+                    <div><strong>Final total:</strong> {selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.finalPrice || 0).toLocaleString()}</div>
+                    {selectedBookingModal.additionalExpenses?.length > 0 && (
+                      <div>
+                        <strong>Additional expenses:</strong>
+                        {selectedBookingModal.additionalExpenses.map((expense, index) => (
+                          <div key={expense._id || `${expense.name}-${index}`}>
+                            {expense.name} ({expense.quantity} × {selectedBookingModal.currency || 'LKR'} {Number(expense.unitPrice || 0).toLocaleString()}) — {selectedBookingModal.currency || 'LKR'} {Number(expense.lineTotal || 0).toLocaleString()}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
                 <div><strong>Payment status:</strong> {selectedBookingModal.paymentStatus || 'UNPAID'}</div>
                 <div><strong>Amount paid:</strong> {selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.paidAmount || 0).toLocaleString()}</div>
-                <div><strong>Outstanding:</strong> {selectedBookingModal.currency || 'LKR'} {Math.max(0, Number(selectedBookingModal.estimatedPrice || 0) - Number(selectedBookingModal.paidAmount || 0)).toLocaleString()}</div>
+                <div><strong>Outstanding:</strong> {selectedBookingModal.currency || 'LKR'} {Math.max(0, Number(selectedBookingModal.billingStatus === 'FINALIZED' ? selectedBookingModal.finalPrice || 0 : selectedBookingModal.estimatedPrice || 0) - Number(selectedBookingModal.paidAmount || 0)).toLocaleString()}</div>
+                {selectedBookingModal.paymentMethod && <div><strong>Payment method:</strong> {selectedBookingModal.paymentMethod}</div>}
+                {selectedBookingModal.paidAt && <div><strong>Paid date:</strong> {format(new Date(selectedBookingModal.paidAt), 'MMM d, yyyy')}</div>}
+                {selectedBookingModal.billingStatus === 'FINALIZED' && (
+                  <div><strong>Venue cleaning:</strong> {selectedBookingModal.housekeepingStatus || 'NOT_REQUIRED'}</div>
+                )}
                 {selectedBookingModal.basePriceSnapshot !== undefined && <div><strong>Venue base price:</strong> {selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.basePriceSnapshot || 0).toLocaleString()}</div>}
                 {selectedBookingModal.packagePriceSnapshot !== undefined && <div><strong>Package price:</strong> {selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.packagePriceSnapshot || 0).toLocaleString()}</div>}
                 {selectedBookingModal.additionalServiceNames?.length > 0 && <div><strong>Additional services:</strong> {selectedBookingModal.additionalServiceNames.join(', ')} ({selectedBookingModal.currency || 'LKR'} {Number(selectedBookingModal.additionalServiceTotal || 0).toLocaleString()})</div>}
@@ -2308,6 +2967,52 @@ const AdminEvents = () => {
                       </button>
                     </>
                   )}
+                  {canFinalizeEvent && selectedBookingModal.status === 'COMPLETED' &&
+                    selectedBookingModal.billingStatus !== 'FINALIZED' && (
+                      <button
+                        type="button"
+                        className="pms-btn pms-btn-primary"
+                        onClick={() => openFinalBillModal(selectedBookingModal)}
+                      >
+                        <FaSave /> Finalize Event
+                      </button>
+                    )}
+                  {canFinalizeEvent && selectedBookingModal.status === 'COMPLETED' &&
+                    selectedBookingModal.billingStatus === 'FINALIZED' &&
+                    selectedBookingModal.paymentStatus !== 'PAID' &&
+                    Math.max(0, Number(selectedBookingModal.finalPrice || 0) - Number(selectedBookingModal.paidAmount || 0)) > 0 && (
+                      <button
+                        type="button"
+                        className="pms-btn pms-btn-primary"
+                        onClick={() => openEventPaymentModal(selectedBookingModal)}
+                      >
+                        <FaMoneyBillWave /> Record Full Payment
+                      </button>
+                    )}
+                  {canFinalizeEvent && selectedBookingModal.paymentStatus === 'PAID' &&
+                    selectedBookingModal.billingStatus === 'FINALIZED' && (
+                      <button type="button" className="pms-btn pms-btn-secondary" disabled={eventInvoiceLoading} onClick={() => openEventInvoice(selectedBookingModal)}>
+                        <FaFileInvoiceDollar /> {eventInvoiceLoading ? 'Loading Invoice...' : 'View Paid Invoice'}
+                      </button>
+                    )}
+                  {canFinalizeEvent && selectedBookingModal.paymentStatus === 'PAID' &&
+                    selectedBookingModal.housekeepingStatus === 'NOT_REQUIRED' && (
+                      <button type="button" className="pms-btn pms-btn-secondary" disabled={housekeepingRetryLoading} onClick={() => retryEventHousekeeping(selectedBookingModal)}>
+                        <FaBroom /> {housekeepingRetryLoading ? 'Creating Task...' : 'Retry Venue Cleaning Task'}
+                      </button>
+                    )}
+                  {canFinalizeEvent && selectedBookingModal.status === 'COMPLETED' &&
+                    selectedBookingModal.billingStatus === 'FINALIZED' &&
+                    selectedBookingModal.paymentStatus !== 'PAID' &&
+                    Number(selectedBookingModal.paidAmount || 0) === 0 && (
+                      <button
+                        type="button"
+                        className="pms-btn pms-btn-secondary"
+                        onClick={() => openFinalBillModal(selectedBookingModal, 'correct')}
+                      >
+                        <FaEdit /> Correct Final Bill
+                      </button>
+                    )}
                 </div>
               )}
             </div>
@@ -2897,6 +3602,298 @@ const AdminEvents = () => {
       {/* ===================================================================== */}
       {/* MODAL 7: CREATE / EDIT VENUE */}
       {/* ===================================================================== */}
+      {finalBillModal && (
+        <div className="pms-modal-backdrop" style={{ zIndex: 1180 }} role="dialog" aria-modal="true" aria-labelledby="final-bill-title">
+          <form className="pms-modal-dialog" style={{ maxWidth: '900px' }} onSubmit={submitFinalBill}>
+            <div className="pms-modal-header">
+              <h3 id="final-bill-title">
+                {finalBillModal.mode === 'correct' ? 'Correct Final Event Bill' : 'Finalize Event Bill'}
+              </h3>
+              <button type="button" className="pms-modal-close" onClick={() => setFinalBillModal(null)}>&times;</button>
+            </div>
+            <div className="pms-modal-body" style={{ maxHeight: '72vh', overflowY: 'auto' }}>
+              <p style={{ marginTop: 0, color: '#475569' }}>
+                {finalBillModal.booking.confirmationNumber} · {finalBillModal.booking.customerName} · {finalBillModal.booking.venueName || finalBillModal.booking.venue?.name}
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+                <div><strong>Estimated guests:</strong> {finalBillModal.booking.guestCount}</div>
+                <div><strong>Food package:</strong> {finalBillModal.booking.foodPackageName || 'Unavailable'}</div>
+                <div><strong>Booked rate:</strong> {finalBillModal.booking.currency || 'LKR'} {Number(finalBillModal.booking.foodPricePerPersonSnapshot || 0).toLocaleString()} / person</div>
+                <div><strong>Venue rental:</strong> {finalBillModal.booking.currency || 'LKR'} {Number(finalBillModal.booking.basePriceSnapshot || 0).toLocaleString()}</div>
+              </div>
+              <label style={{ display: 'block', marginBottom: '1rem' }}>
+                Actual guests attended
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  max={finalBillModal.booking.venue?.max}
+                  step="1"
+                  className="pms-input"
+                  value={finalBillForm.actualGuestCount}
+                  onChange={(event) => setFinalBillForm((previous) => ({ ...previous, actualGuestCount: event.target.value }))}
+                />
+              </label>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <strong>Previously selected additional services</strong>
+                {(finalBillModal.booking.additionalServiceSnapshots?.length > 0
+                  ? finalBillModal.booking.additionalServiceSnapshots.map((service) => `${service.name}: ${service.currency || finalBillModal.booking.currency || 'LKR'} ${Number(service.amount || 0).toLocaleString()}`)
+                  : (finalBillModal.booking.additionalServiceNames || [])
+                ).map((service, index) => (
+                  <div key={`${service}-${index}`} style={{ color: '#475569', fontSize: '0.85rem' }}>{typeof service === 'string' ? service : service}</div>
+                ))}
+                <div style={{ color: '#475569', fontSize: '0.85rem' }}>
+                  Service total: {finalBillModal.booking.currency || 'LKR'} {Number(finalBillModal.booking.additionalServiceTotal || 0).toLocaleString()}
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <strong>Additional billable expenses</strong>
+                {finalBillForm.additionalExpenses.map((expense, index) => (
+                  <div key={`expense-${index}`} className="evt-final-bill-expense-row">
+                    <label>Description<input className="pms-input" required value={expense.name} onChange={(event) => updateFinalBillExpense(index, 'name', event.target.value)} /></label>
+                    <label>Quantity<input className="pms-input" required type="number" min="0.001" step="any" value={expense.quantity} onChange={(event) => updateFinalBillExpense(index, 'quantity', event.target.value)} /></label>
+                    <label>Unit price ({finalBillModal.booking.currency || 'LKR'})<input className="pms-input" required type="number" min="0" step="any" value={expense.unitPrice} onChange={(event) => updateFinalBillExpense(index, 'unitPrice', event.target.value)} /></label>
+                    <label>Notes<input className="pms-input" value={expense.notes} onChange={(event) => updateFinalBillExpense(index, 'notes', event.target.value)} /></label>
+                    <button type="button" className="pms-btn pms-btn-sm pms-btn-danger" aria-label="Remove expense" onClick={() => setFinalBillForm((previous) => ({ ...previous, additionalExpenses: previous.additionalExpenses.filter((_, rowIndex) => rowIndex !== index) }))}>
+                      <FaTrash />
+                    </button>
+                  </div>
+                ))}
+                <button type="button" className="pms-btn pms-btn-secondary" style={{ marginTop: '0.75rem' }} onClick={() => setFinalBillForm((previous) => ({ ...previous, additionalExpenses: [...previous.additionalExpenses, { name: '', quantity: 1, unitPrice: '', notes: '' }] }))}>
+                  <FaPlus /> Add Expense
+                </button>
+              </div>
+
+              {finalBillModal.mode === 'correct' && (
+                <label style={{ display: 'block', marginBottom: '1rem' }}>
+                  Correction reason
+                  <textarea className="pms-input" required rows="2" value={finalBillForm.correctionReason || ''} onChange={(event) => setFinalBillForm((previous) => ({ ...previous, correctionReason: event.target.value }))} />
+                </label>
+              )}
+
+              <div style={{ padding: '1rem', border: '1px solid #E2E8F0', borderRadius: '8px', background: '#F8FAFC' }}>
+                <div>Venue rental: {finalBillModal.booking.currency || 'LKR'} {Number(finalBillModal.booking.basePriceSnapshot || 0).toLocaleString()}</div>
+                {Number(finalBillModal.booking.packagePriceSnapshot || 0) > 0 && (
+                  <div>Venue package: {finalBillModal.booking.currency || 'LKR'} {Number(finalBillModal.booking.packagePriceSnapshot).toLocaleString()}</div>
+                )}
+                <div>Final food cost ({finalBillActualGuests} × {finalBillModal.booking.currency || 'LKR'} {Number(finalBillModal.booking.foodPricePerPersonSnapshot || 0).toLocaleString()}): {finalBillModal.booking.currency || 'LKR'} {finalBillFoodCost.toLocaleString()}</div>
+                <div>Existing additional services: {finalBillModal.booking.currency || 'LKR'} {Number(finalBillModal.booking.additionalServiceTotal || 0).toLocaleString()}</div>
+                <div>Additional expense total: {finalBillModal.booking.currency || 'LKR'} {finalBillAdditionalExpenses.toLocaleString()}</div>
+                <strong style={{ display: 'block', marginTop: '0.5rem', fontSize: '1.1rem' }}>Final bill: {finalBillModal.booking.currency || 'LKR'} {finalBillTotal.toLocaleString()}</strong>
+              </div>
+            </div>
+            <div className="pms-modal-footer">
+              <button type="button" className="pms-btn pms-btn-secondary" disabled={finalBillSaving} onClick={() => setFinalBillModal(null)}>Cancel</button>
+              <button type="submit" className="pms-btn pms-btn-primary" disabled={finalBillSaving}>
+                <FaSave /> {finalBillSaving ? 'Saving...' : finalBillModal.mode === 'correct' ? 'Save Corrected Bill' : 'Confirm Finalization'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {eventPaymentModal && (
+        <div className="pms-modal-backdrop" style={{ zIndex: 1190 }} role="dialog" aria-modal="true" aria-labelledby="event-payment-title">
+          <form className="pms-modal-dialog" style={{ maxWidth: '620px' }} onSubmit={submitEventPayment}>
+            <div className="pms-modal-header">
+              <h3 id="event-payment-title">Record Full Event Payment</h3>
+              <button type="button" className="pms-modal-close" onClick={() => setEventPaymentModal(null)} disabled={eventPaymentSaving}>&times;</button>
+            </div>
+            <div className="pms-modal-body">
+              <div style={{ padding: '1rem', marginBottom: '1rem', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px' }}>
+                <div><strong>Booking:</strong> {eventPaymentModal.confirmationNumber}</div>
+                <div><strong>Customer:</strong> {eventPaymentModal.customerName}</div>
+                <div><strong>Final bill:</strong> {eventPaymentModal.currency || 'LKR'} {Number(eventPaymentModal.finalPrice || 0).toLocaleString()}</div>
+                <div><strong>Outstanding balance:</strong> {eventPaymentModal.currency || 'LKR'} {Math.max(0, Number(eventPaymentModal.finalPrice || 0) - Number(eventPaymentModal.paidAmount || 0)).toLocaleString()}</div>
+              </div>
+              <div className="evt-final-payment-fields">
+                <label>Amount received ({eventPaymentModal.currency || 'LKR'})
+                  <input className="pms-input" type="number" min="0.01" step="0.01" max={Math.max(0, Number(eventPaymentModal.finalPrice || 0) - Number(eventPaymentModal.paidAmount || 0))} required value={eventPaymentForm.amount} onChange={(event) => setEventPaymentForm((previous) => ({ ...previous, amount: event.target.value }))} />
+                </label>
+                <label>Payment method
+                  <select className="pms-select" required value={eventPaymentForm.paymentMethod} onChange={(event) => setEventPaymentForm((previous) => ({ ...previous, paymentMethod: event.target.value }))}>
+                    <option value="Cash">Cash</option><option value="Card">Card</option><option value="Bank Transfer">Bank Transfer</option>
+                  </select>
+                </label>
+                <label>Payment date
+                  <input className="pms-input" type="date" required value={eventPaymentForm.paymentDate} onChange={(event) => setEventPaymentForm((previous) => ({ ...previous, paymentDate: event.target.value }))} />
+                </label>
+                <label>Transaction reference (optional)
+                  <input className="pms-input" maxLength="120" value={eventPaymentForm.transactionReference} onChange={(event) => setEventPaymentForm((previous) => ({ ...previous, transactionReference: event.target.value }))} />
+                </label>
+                <label className="evt-final-payment-notes">Payment notes (optional)
+                  <textarea className="pms-input" rows="2" maxLength="500" value={eventPaymentForm.notes} onChange={(event) => setEventPaymentForm((previous) => ({ ...previous, notes: event.target.value }))} />
+                </label>
+              </div>
+              <label className="evt-payment-confirmation">
+                <input type="checkbox" required checked={eventPaymentConfirmed} onChange={(event) => setEventPaymentConfirmed(event.target.checked)} />
+                I confirm the full outstanding event balance was received and should be recorded.
+              </label>
+            </div>
+            <div className="pms-modal-footer">
+              <button type="button" className="pms-btn pms-btn-secondary" disabled={eventPaymentSaving} onClick={() => setEventPaymentModal(null)}>Cancel</button>
+              <button type="submit" className="pms-btn pms-btn-primary" disabled={eventPaymentSaving || !eventPaymentConfirmed}>
+                <FaMoneyBillWave /> {eventPaymentSaving ? 'Recording...' : 'Confirm Payment Received'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showFoodPackageModal && (
+        <div
+          className="pms-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !savingFoodPackage) {
+              setShowFoodPackageModal(false);
+            }
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="food-package-modal-title"
+        >
+          <div className="pms-modal-dialog" style={{ maxWidth: '640px' }}>
+            <div className="pms-modal-header">
+              <h3 id="food-package-modal-title" style={{ margin: 0 }}>
+                {editingFoodPackageId ? 'Edit Food Package' : 'Add Food Package'}
+              </h3>
+              <button
+                type="button"
+                className="pms-modal-close"
+                onClick={() => setShowFoodPackageModal(false)}
+                disabled={savingFoodPackage}
+                aria-label="Close food package form"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitFoodPackage} noValidate>
+              <div className="pms-modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+                {foodPackageError && (
+                  <div role="alert" style={{ marginBottom: '1rem', padding: '0.75rem', background: '#FEE2E2', border: '1px solid #F87171', borderRadius: '6px', color: '#991B1B' }}>
+                    {foodPackageError}
+                  </div>
+                )}
+
+                <div className="pms-form-group">
+                  <label className="pms-form-label" htmlFor="food-package-name">Package name *</label>
+                  <input
+                    id="food-package-name"
+                    type="text"
+                    className="pms-input"
+                    maxLength="120"
+                    value={foodPackageForm.name}
+                    onChange={(event) => setFoodPackageForm((previous) => ({ ...previous, name: event.target.value }))}
+                    aria-invalid={Boolean(foodPackageErrors.name)}
+                    required
+                  />
+                  {foodPackageErrors.name && <small role="alert" style={{ color: '#B91C1C' }}>{foodPackageErrors.name}</small>}
+                </div>
+
+                <div className="pms-form-group">
+                  <label className="pms-form-label" htmlFor="food-package-description">Description</label>
+                  <textarea
+                    id="food-package-description"
+                    className="pms-textarea"
+                    rows="3"
+                    maxLength="1000"
+                    value={foodPackageForm.description}
+                    onChange={(event) => setFoodPackageForm((previous) => ({ ...previous, description: event.target.value }))}
+                  />
+                </div>
+
+                <div className="pms-form-group">
+                  <label className="pms-form-label" htmlFor="food-package-price">Price per person (LKR) *</label>
+                  <input
+                    id="food-package-price"
+                    type="number"
+                    className="pms-input"
+                    min="0.01"
+                    step="0.01"
+                    value={foodPackageForm.pricePerPerson}
+                    onChange={(event) => setFoodPackageForm((previous) => ({ ...previous, pricePerPerson: event.target.value }))}
+                    aria-invalid={Boolean(foodPackageErrors.pricePerPerson)}
+                    required
+                  />
+                  {foodPackageErrors.pricePerPerson && <small role="alert" style={{ color: '#B91C1C' }}>{foodPackageErrors.pricePerPerson}</small>}
+                </div>
+
+                <div className="pms-form-group">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
+                    <label className="pms-form-label" style={{ margin: 0 }}>Included food items *</label>
+                    <button
+                      type="button"
+                      className="pms-btn pms-btn-sm pms-btn-secondary"
+                      onClick={() => setFoodPackageForm((previous) => ({ ...previous, foodItems: [...previous.foodItems, ''] }))}
+                    >
+                      <FaPlus /> Add item
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    {foodPackageForm.foodItems.map((item, index) => (
+                      <div key={index} style={{ display: 'flex', gap: '0.5rem' }}>
+                        <input
+                          type="text"
+                          className="pms-input"
+                          maxLength="160"
+                          value={item}
+                          placeholder={`Food item ${index + 1}`}
+                          aria-label={`Food item ${index + 1}`}
+                          onChange={(event) => setFoodPackageForm((previous) => ({
+                            ...previous,
+                            foodItems: previous.foodItems.map((foodItem, itemIndex) => itemIndex === index ? event.target.value : foodItem)
+                          }))}
+                        />
+                        <button
+                          type="button"
+                          className="pms-btn pms-btn-sm pms-btn-danger"
+                          onClick={() => setFoodPackageForm((previous) => ({
+                            ...previous,
+                            foodItems: previous.foodItems.filter((_, itemIndex) => itemIndex !== index)
+                          }))}
+                          aria-label={`Remove food item ${index + 1}`}
+                        >
+                          <FaTimes />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  {foodPackageErrors.foodItems && <small role="alert" style={{ color: '#B91C1C' }}>{foodPackageErrors.foodItems}</small>}
+                </div>
+
+                {!editingFoodPackageId && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={foodPackageForm.isActive}
+                      onChange={(event) => setFoodPackageForm((previous) => ({ ...previous, isActive: event.target.checked }))}
+                    />
+                    <span>Package is active</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="pms-modal-footer">
+                <button
+                  type="button"
+                  className="pms-btn pms-btn-secondary"
+                  onClick={() => setShowFoodPackageModal(false)}
+                  disabled={savingFoodPackage}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="pms-btn pms-btn-primary" disabled={savingFoodPackage}>
+                  {savingFoodPackage ? 'Saving...' : editingFoodPackageId ? 'Update Package' : 'Create Package'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {showVenueModal && (
         <div className="pms-modal-backdrop" role="dialog" aria-modal="true">
           <div className="pms-modal-dialog" style={{ maxWidth: '720px' }}>

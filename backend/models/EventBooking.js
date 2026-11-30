@@ -20,6 +20,34 @@ const auditLogSchema = new mongoose.Schema({
   }
 }, { _id: false });
 
+const additionalExpenseSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: true,
+    trim: true
+  },
+  quantity: {
+    type: Number,
+    required: true,
+    min: Number.MIN_VALUE
+  },
+  unitPrice: {
+    type: Number,
+    required: true,
+    min: 0
+  },
+  lineTotal: {
+    type: Number,
+    required: true,
+    min: 0
+  },
+  notes: {
+    type: String,
+    trim: true,
+    default: ""
+  }
+});
+
 const eventBookingSchema = new mongoose.Schema({
   property: {
     type: mongoose.Schema.Types.ObjectId,
@@ -94,6 +122,87 @@ const eventBookingSchema = new mongoose.Schema({
     type: String,
     default: ""
   },
+  foodPackage: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "FoodPackage"
+  },
+  foodPackageName: {
+    type: String,
+    trim: true,
+    default: ""
+  },
+  foodPackageDescription: {
+    type: String,
+    trim: true,
+    default: ""
+  },
+  foodPackageFoodItems: [{
+    type: String,
+    trim: true
+  }],
+  foodPricePerPersonSnapshot: {
+    type: Number,
+    min: 0
+  },
+  foodCostSnapshot: {
+    type: Number,
+    min: 0,
+    default: 0
+  },
+  actualGuestCount: {
+    type: Number,
+    min: 0,
+    validate: {
+      validator: (value) => Number.isInteger(value),
+      message: "Actual guest count must be a whole number"
+    }
+  },
+  finalFoodCost: {
+    type: Number,
+    min: 0
+  },
+  additionalExpenses: {
+    type: [additionalExpenseSchema],
+    default: []
+  },
+  additionalExpenseTotal: {
+    type: Number,
+    min: 0,
+    default: 0
+  },
+  finalPrice: {
+    type: Number,
+    min: 0
+  },
+  finalizedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User"
+  },
+  finalizedAt: {
+    type: Date
+  },
+  billingStatus: {
+    type: String,
+    enum: ["NOT_FINALIZED", "FINALIZED"],
+    default: "NOT_FINALIZED",
+    index: true
+  },
+  billingRevision: {
+    type: Number,
+    min: 0,
+    default: 0
+  },
+  billingHistory: [{
+    revision: { type: Number, required: true, min: 1 },
+    actualGuestCount: { type: Number, required: true, min: 0 },
+    finalFoodCost: { type: Number, required: true, min: 0 },
+    additionalExpenses: { type: [additionalExpenseSchema], default: [] },
+    additionalExpenseTotal: { type: Number, required: true, min: 0 },
+    finalPrice: { type: Number, required: true, min: 0 },
+    changedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    changedAt: { type: Date, required: true },
+    reason: { type: String, trim: true, default: "" }
+  }],
   cateringRequirements: {
     type: String,
     default: ""
@@ -150,6 +259,11 @@ const eventBookingSchema = new mongoose.Schema({
     type: String,
     trim: true
   }],
+  additionalServiceSnapshots: [{
+    name: { type: String, trim: true },
+    amount: { type: Number, min: 0 },
+    currency: { type: String, trim: true, uppercase: true }
+  }],
   additionalServiceTotal: {
     type: Number,
     min: 0,
@@ -165,6 +279,23 @@ const eventBookingSchema = new mongoose.Schema({
     type: Number,
     min: 0,
     default: 0
+  },
+  paymentMethod: {
+    type: String,
+    trim: true
+  },
+  paidAt: {
+    type: Date
+  },
+  housekeepingTask: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "HousekeepingTask"
+  },
+  housekeepingStatus: {
+    type: String,
+    enum: ["NOT_REQUIRED", "PENDING", "ASSIGNED", "IN_PROGRESS", "COMPLETED"],
+    default: "NOT_REQUIRED",
+    index: true
   },
   currency: {
     type: String,

@@ -65,6 +65,7 @@ app.use("/api/properties", require("./routes/propertyRoutes"));
 app.use("/api/rooms", require("./routes/roomRoutes"));
 app.use("/api/bookings", require("./routes/bookingRoutes"));
 app.use("/api/payments", require("./routes/paymentRoutes"));
+app.use("/api/financial", require("./routes/financialRoutes"));
 
 app.use("/api/guests", require("./routes/guestRoutes"));
 app.use("/api/travel-agents", require("./routes/travelAgentRoutes"));

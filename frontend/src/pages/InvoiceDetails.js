@@ -1,15 +1,15 @@
 // frontend/src/pages/InvoiceDetails.js
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { FaArrowLeft, FaPrint, FaMoneyBillWave, FaTimes, FaFileInvoiceDollar } from 'react-icons/fa';
-import { invoiceAPI } from '../services/api';
+import { FaArrowLeft, FaPrint, FaDownload, FaMoneyBillWave, FaTimes, FaFileInvoiceDollar } from 'react-icons/fa';
+import { eventAPI, invoiceAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import { format } from 'date-fns';
 import './Invoices.css';
 
 const formatLkr = (value) => `LKR ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const InvoiceDetails = () => {
+const InvoiceDetails = ({ eventInvoice = false }) => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [invoice, setInvoice] = useState(null);
@@ -30,15 +30,18 @@ const InvoiceDetails = () => {
 
   const fetchInvoice = async () => {
     try {
-      const response = await invoiceAPI.getInvoice(id);
-      setInvoice(response.data);
+      const response = eventInvoice
+        ? await eventAPI.getMyEventInvoice(id)
+        : await invoiceAPI.getInvoice(id);
+      const invoiceData = eventInvoice ? response.data.invoice : response.data;
+      setInvoice(invoiceData);
       setPaymentData(prev => ({
         ...prev,
-        amount: Math.max(0, Number(response.data.totalAmount || 0) - Number(response.data.totalPaid ?? response.data.advancePaid ?? 0))
+        amount: Math.max(0, Number(invoiceData.totalAmount || 0) - Number(invoiceData.totalPaid ?? invoiceData.advancePaid ?? 0))
       }));
     } catch (error) {
-      toast.error('Failed to load invoice');
-      navigate('/invoices');
+      toast.error(error.response?.data?.error || 'Failed to load invoice');
+      navigate(eventInvoice ? '/my-bookings' : '/invoices');
     } finally {
       setLoading(false);
     }
@@ -132,13 +135,16 @@ const InvoiceDetails = () => {
           <h1 className="topbar-title">Invoice Details</h1>
         </div>
         <div className="topbar-actions">
-          {balanceDue > 0 && invoice.paymentStatus !== 'Refunded' && (
+          {!eventInvoice && balanceDue > 0 && invoice.paymentStatus !== 'Refunded' && (
             <button onClick={openPaymentForm} className="btn btn-success">
               <FaMoneyBillWave /> Record Balance Payment
             </button>
           )}
           <button onClick={handlePrint} className="btn btn-primary">
-            <FaPrint /> Print Invoice
+            <FaPrint /> Print
+          </button>
+          <button onClick={handlePrint} className="btn btn-outline">
+            <FaDownload /> Save as PDF
           </button>
         </div>
       </div>
@@ -251,34 +257,52 @@ const InvoiceDetails = () => {
 
         {/* Invoice */}
         <div className="card invoice-print-card" id="invoice-content">
-          {/* Header */}
-          <div className="invoice-document-header">
-            <div className="invoice-document-header-row">
-              <div className="invoice-hotel-brand">
-                <span className="invoice-brand-mark"><FaFileInvoiceDollar aria-hidden="true" /></span>
-                <div><h1>HotelPMS</h1><div>Hotel Management System</div></div>
-              </div>
-              <div className="invoice-document-meta">
-                <h2>INVOICE</h2>
-                <div><strong>Invoice #:</strong> {invoice.invoiceNumber}</div>
-                <div><strong>Invoice Date:</strong> {format(new Date(invoice.invoiceDate), 'MMM dd, yyyy')}</div>
-                <div className="invoice-status-pair"><span>Invoice Status</span>{getStatusBadge(invoice.status || 'Issued')}</div>
-                <div className="invoice-status-pair"><span>Payment Status</span>{getStatusBadge(invoice.paymentStatus)}</div>
+          {invoice.eventSnapshot && (
+            <div className="invoice-document-header">
+              <div className="invoice-document-header-row">
+                <div className="invoice-hotel-brand">
+                  {invoice.eventSnapshot.propertyLogo
+                    ? <img src={invoice.eventSnapshot.propertyLogo} alt="" style={{ width: 52, height: 52, objectFit: 'contain' }} />
+                    : <span className="invoice-brand-mark"><FaFileInvoiceDollar aria-hidden="true" /></span>}
+                  <div>
+                    <h1>{invoice.eventSnapshot.propertyName || 'HotelPMS'}</h1>
+                    <div>{invoice.eventSnapshot.propertyAddress}</div>
+                    {invoice.eventSnapshot.propertyPhone && <div>{invoice.eventSnapshot.propertyPhone}</div>}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          )}
+          {/* Header */}
+          {!invoice.eventSnapshot && (
+            <div className="invoice-document-header">
+              <div className="invoice-document-header-row">
+                <div className="invoice-hotel-brand">
+                  <span className="invoice-brand-mark"><FaFileInvoiceDollar aria-hidden="true" /></span>
+                  <div><h1>HotelPMS</h1><div>Hotel Management System</div></div>
+                </div>
+                <div className="invoice-document-meta">
+                  <h2>INVOICE</h2>
+                  <div><strong>Invoice #:</strong> {invoice.invoiceNumber}</div>
+                  <div><strong>Invoice Date:</strong> {format(new Date(invoice.invoiceDate), 'MMM dd, yyyy')}</div>
+                  <div className="invoice-status-pair"><span>Invoice Status</span>{getStatusBadge(invoice.status || 'Issued')}</div>
+                  <div className="invoice-status-pair"><span>Payment Status</span>{getStatusBadge(invoice.paymentStatus)}</div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Guest & Reservation Info */}
           <div className="invoice-parties-grid">
             <div className="invoice-party-card">
               <h3>Bill To</h3>
               <div>
-                <strong>{invoice.guest?.firstName} {invoice.guest?.lastName}</strong><br />
+                <strong>{invoice.eventSnapshot?.customerName || `${invoice.guest?.firstName || ''} ${invoice.guest?.lastName || ''}`.trim()}</strong><br />
                 {invoice.billingAddress?.name && invoice.billingAddress.name !== `${invoice.guest?.firstName} ${invoice.guest?.lastName}` && (
                   <>{invoice.billingAddress.name}<br /></>
                 )}
-                {invoice.guest?.email}<br />
-                {invoice.guest?.phone}<br />
+                {invoice.eventSnapshot?.email || invoice.guest?.email}<br />
+                {invoice.eventSnapshot?.phone || invoice.guest?.phone}<br />
                 {invoice.billingAddress?.street && (
                   <>
                     {invoice.billingAddress.street}<br />
@@ -289,12 +313,24 @@ const InvoiceDetails = () => {
             </div>
 
             <div className="invoice-party-card">
-              <h3>Reservation Details</h3>
+              <h3>{invoice.eventSnapshot ? 'Event Details' : 'Reservation Details'}</h3>
               <div>
-                <strong>Reservation #:</strong> {invoice.reservation?.reservationNumber}<br />
-                <strong>Check-In:</strong> {format(new Date(invoice.checkInDate), 'MMM dd, yyyy')}<br />
-                <strong>Check-Out:</strong> {format(new Date(invoice.checkOutDate), 'MMM dd, yyyy')}<br />
-                <strong>Number of Nights:</strong> {invoice.numberOfNights}<br />
+                {invoice.eventSnapshot ? (
+                  <>
+                    <strong>Booking #:</strong> {invoice.eventSnapshot.confirmationNumber}<br />
+                    <strong>Event:</strong> {invoice.eventSnapshot.eventType}<br />
+                    <strong>Venue:</strong> {invoice.eventSnapshot.venueName}{invoice.eventSnapshot.venueLocation ? ` · ${invoice.eventSnapshot.venueLocation}` : ''}<br />
+                    <strong>Date &amp; Time:</strong> {invoice.eventSnapshot.eventDate} · {invoice.eventSnapshot.startTime}–{invoice.eventSnapshot.endTime}<br />
+                    <strong>Actual Guests:</strong> {invoice.eventSnapshot.actualGuestCount}<br />
+                  </>
+                ) : (
+                  <>
+                    <strong>Reservation #:</strong> {invoice.reservation?.reservationNumber}<br />
+                    <strong>Check-In:</strong> {format(new Date(invoice.checkInDate), 'MMM dd, yyyy')}<br />
+                    <strong>Check-Out:</strong> {format(new Date(invoice.checkOutDate), 'MMM dd, yyyy')}<br />
+                    <strong>Number of Nights:</strong> {invoice.numberOfNights}<br />
+                  </>
+                )}
                 {invoice.travelAgent && (
                   <>
                     <strong>Travel Agent:</strong> {invoice.travelAgent.companyName} ({invoice.travelAgent.agentCode})
@@ -306,31 +342,40 @@ const InvoiceDetails = () => {
 
           {/* Room Charges */}
           <div className="invoice-detail-section">
-            <h3>Room Charges</h3>
+            <h3>{invoice.eventSnapshot ? 'Event Charges' : 'Room Charges'}</h3>
             <div className="table-container">
               <table className="table invoice-breakdown-table">
                 <thead>
                   <tr>
                     <th>Description</th>
-                    <th style={{ textAlign: 'right' }}>Nights</th>
+                    <th style={{ textAlign: 'right' }}>{invoice.eventSnapshot ? 'Quantity' : 'Nights'}</th>
                     <th style={{ textAlign: 'right' }}>Rate</th>
                     <th style={{ textAlign: 'right' }}>Amount</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td>Room Accommodation</td>
-                    <td style={{ textAlign: 'right' }}>{invoice.numberOfNights}</td>
-                    <td className="invoice-money">{formatLkr(invoice.roomCharges / invoice.numberOfNights)}</td>
-                    <td className="invoice-money"><strong>{formatLkr(invoice.roomCharges)}</strong></td>
-                  </tr>
+                  {invoice.eventSnapshot ? (
+                    <>
+                      <tr><td>Venue rental — {invoice.eventSnapshot.venueName}</td><td style={{ textAlign: 'right' }}>1</td><td className="invoice-money">{formatLkr(invoice.eventSnapshot.venueRentalFee)}</td><td className="invoice-money">{formatLkr(invoice.eventSnapshot.venueRentalFee)}</td></tr>
+                      <tr><td>{invoice.eventSnapshot.foodPackageName} — {invoice.eventSnapshot.actualGuestCount} guests</td><td style={{ textAlign: 'right' }}>{invoice.eventSnapshot.actualGuestCount}</td><td className="invoice-money">{formatLkr(invoice.eventSnapshot.foodPricePerPerson)}</td><td className="invoice-money">{formatLkr(invoice.eventSnapshot.foodCost)}</td></tr>
+                      {(invoice.eventSnapshot.additionalServices || []).map((item, index) => <tr key={`service-${index}`}><td>Additional service: {item.description}</td><td style={{ textAlign: 'right' }}>{item.quantity || 1}</td><td className="invoice-money">{formatLkr(item.unitPrice ?? item.amount)}</td><td className="invoice-money">{formatLkr(item.amount)}</td></tr>)}
+                      {(invoice.eventSnapshot.additionalExpenses || []).map((item, index) => <tr key={`expense-${index}`}><td>Additional expense: {item.description}</td><td style={{ textAlign: 'right' }}>{item.quantity || 1}</td><td className="invoice-money">{formatLkr(item.unitPrice ?? item.amount)}</td><td className="invoice-money">{formatLkr(item.amount)}</td></tr>)}
+                    </>
+                  ) : (
+                    <tr>
+                      <td>Room Accommodation</td>
+                      <td style={{ textAlign: 'right' }}>{invoice.numberOfNights}</td>
+                      <td className="invoice-money">{formatLkr(invoice.roomCharges / invoice.numberOfNights)}</td>
+                      <td className="invoice-money"><strong>{formatLkr(invoice.roomCharges)}</strong></td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
 
           {/* Extra Expenses */}
-          {invoice.extraExpenses && invoice.extraExpenses.length > 0 && (
+          {!invoice.eventSnapshot && invoice.extraExpenses && invoice.extraExpenses.length > 0 && (
             <div className="invoice-detail-section">
               <h3>Additional Charges</h3>
               <div className="table-container">
@@ -455,7 +500,7 @@ const InvoiceDetails = () => {
           {/* Footer */}
           <div className="invoice-document-footer">
             <p>Thank you for choosing our hotel!</p>
-            <p>For any queries, please contact us at info@hotelpms.com</p>
+            <p>For any queries, please contact us at {invoice.eventSnapshot?.propertyEmail || 'the hotel contact listed above'}.</p>
           </div>
         </div>
       </div>

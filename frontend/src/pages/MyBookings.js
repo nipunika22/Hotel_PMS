@@ -653,7 +653,7 @@ const MyBookings = () => {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                   <div>{getStatusBadge(eb.status)}</div>
-                  {eb.estimatedPrice > 0 && eb.status !== 'CANCELLED' && (
+                  {!eb.foodPackage && eb.estimatedPrice > 0 && eb.status !== 'CANCELLED' && (
                     <button
                       type="button"
                       className="btn btn-sm"
@@ -671,6 +671,18 @@ const MyBookings = () => {
                     >
                       <FaCreditCard size={11} /> Pay Event Fee
                     </button>
+                  )}
+                  {eb.foodPackage && eb.status === 'COMPLETED' && eb.billingStatus !== 'FINALIZED' && (
+                    <span style={{ color: '#64748B', fontSize: '0.8rem' }}>Final bill pending</span>
+                  )}
+                  {eb.foodPackage && eb.paymentStatus === 'PAID' && eb.billingStatus === 'FINALIZED' && (
+                    <Link
+                      to={`/events/invoices/${eb._id}`}
+                      className="btn btn-sm"
+                      style={{ background: '#162E24', color: '#FFFFFF', fontSize: '0.8rem', padding: '0.45rem 0.85rem', borderRadius: '0.375rem', fontWeight: 600, textDecoration: 'none' }}
+                    >
+                      View Paid Invoice
+                    </Link>
                   )}
                   {eb.status === 'PENDING' && (
                     <button

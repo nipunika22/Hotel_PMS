@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { Link, useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { 
   FaArrowLeft, 
@@ -95,6 +95,9 @@ const Events = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [errors, setErrors] = useState({});
+  const [foodPackages, setFoodPackages] = useState([]);
+  const [foodPackagesLoading, setFoodPackagesLoading] = useState(false);
+  const [foodPackagesError, setFoodPackagesError] = useState('');
 
   const [form, setForm] = useState({
     name: user?.name || '',
@@ -109,6 +112,7 @@ const Events = () => {
     guests: '',
     seating: '',
     package: search.get('package') || '',
+    foodPackageId: '',
     catering: '',
     decorations: '',
     equipment: '',
@@ -139,17 +143,56 @@ const Events = () => {
     }
   }, [hall]);
 
+  const loadFoodPackages = useCallback(async () => {
+    try {
+      setFoodPackagesLoading(true);
+      setFoodPackagesError('');
+      const response = await eventAPI.getFoodPackages();
+      const packagesFromResponse = Array.isArray(response.data)
+        ? response.data
+        : Array.isArray(response.data?.data)
+          ? response.data.data
+          : null;
+      if (!packagesFromResponse) {
+        throw new Error('The food package response was invalid.');
+      }
+
+      const activePackages = packagesFromResponse.filter((foodPackage) => foodPackage.isActive === true);
+      setFoodPackages(activePackages);
+      setForm((previous) => ({
+        ...previous,
+        foodPackageId: activePackages.some((foodPackage) => foodPackage._id === previous.foodPackageId)
+          ? previous.foodPackageId
+          : ''
+      }));
+    } catch (err) {
+      setFoodPackages([]);
+      setFoodPackagesError(err.response?.data?.error || err.message || 'Failed to load food packages.');
+    } finally {
+      setFoodPackagesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isBooking) loadFoodPackages();
+  }, [isBooking, hall?._id, loadFoodPackages]);
+
   const packages = hall?.packages || [];
   const activeServices = (hall?.additionalServices || []).filter((service) => service.isActive !== false);
   const selectedPackage = packages.find((pkg) => pkg.name === form.package && pkg.isActive !== false);
+  const selectedFoodPackage = foodPackages.find(
+    (foodPackage) => foodPackage._id === form.foodPackageId && foodPackage.isActive === true
+  );
   const selectedServiceRecords = activeServices.filter((service) => form.selectedServices.includes(service.name));
-  const baseEstimate = selectedPackage
-    ? 0
-    : (Number(hall?.basePrice) || 0);
+  const baseEstimate = Number(hall?.basePrice) || 0;
   const packageEstimate = selectedPackage ? (Number(selectedPackage.price) || 0) : 0;
+  const foodEstimate = selectedFoodPackage
+    ? Number(form.guests || 0) * Number(selectedFoodPackage.pricePerPerson)
+    : 0;
   const servicesEstimate = selectedServiceRecords.reduce((sum, service) => sum + (Number(service.price) || 0), 0);
-  const estimatedEventPrice = baseEstimate + packageEstimate + servicesEstimate;
-  const estimateCurrency = selectedPackage?.currency
+  const estimatedEventPrice = baseEstimate + packageEstimate + foodEstimate + servicesEstimate;
+  const estimateCurrency = selectedFoodPackage?.currency
+    || selectedPackage?.currency
     || selectedServiceRecords.find((service) => service.currency)?.currency
     || hall?.currency
     || 'LKR';
@@ -191,6 +234,7 @@ const Events = () => {
       e.guests = 'Guest count is below the venue minimum.';
     else if (hall && Number(form.guests) > hall.max) e.guests = 'Guest count exceeds the venue maximum.';
     if (!form.seating) e.seating = 'Select a seating arrangement.';
+    if (!selectedFoodPackage) e.foodPackageId = 'Select a food package to continue.';
     setErrors(e);
     return !Object.keys(e).length;
   };
@@ -214,6 +258,7 @@ const Events = () => {
         guests: Number(form.guests),
         seating: form.seating,
         package: form.package,
+        foodPackageId: selectedFoodPackage._id,
         catering: form.catering,
         decorations: form.decorations,
         equipment: form.equipment,
@@ -418,7 +463,7 @@ const Events = () => {
                   <p>
                     {hall.hotel} · {hall.location}
                   </p>
-                  {form.package && <p className="events-chosen-package">Package: {form.package}</p>}
+                  {form.package && <p className="events-chosen-package">Venue package: {form.package}</p>}
                 </div>
                 <b>
                   {hall.min}–{hall.max} guests
@@ -437,7 +482,9 @@ const Events = () => {
                   <div><strong>Venue:</strong> {hall?.name || 'Hotel Event Space'}</div>
                   <div><strong>Requested Date:</strong> {form.date} ({form.start} – {form.end})</div>
                   <div><strong>Estimated Guests:</strong> {form.guests} Guests</div>
-                  {form.package && <div><strong>Selected Package:</strong> {form.package}</div>}
+                  {form.package && <div><strong>Venue package:</strong> {form.package}</div>}
+                  <div><strong>Food package:</strong> {selectedFoodPackage?.name}</div>
+                  <div><strong>Estimated total:</strong> {estimateCurrency} {estimatedEventPrice.toLocaleString()}</div>
                   <div><strong>Status:</strong> <span style={{ color: '#D97706', fontWeight: 600 }}>PENDING HOTEL CONFIRMATION</span></div>
                 </div>
                 <p>
@@ -546,18 +593,90 @@ const Events = () => {
                     </select>
                     {errors.seating && <small>{errors.seating}</small>}
                   </label>
+                </div>
+                <section className="events-food-packages" aria-labelledby="events-food-packages-title">
+                  <div className="events-food-packages-heading">
+                    <h2 id="events-food-packages-title">Select Your Food Package</h2>
+                    <p>Choose one menu for your event. The food estimate is based on your guest count.</p>
+                  </div>
+                  {foodPackagesLoading ? (
+                    <div className="events-food-packages-state" role="status">
+                      <FaSpinner className="spinner-icon" /> Loading food packages...
+                    </div>
+                  ) : foodPackagesError ? (
+                    <div className="events-food-packages-state events-food-packages-error" role="alert">
+                      <span>{foodPackagesError}</span>
+                      <button type="button" className="events-button events-button-outline" onClick={loadFoodPackages}>
+                        Try again
+                      </button>
+                    </div>
+                  ) : foodPackages.length === 0 ? (
+                    <div className="events-food-packages-state">
+                      Food packages are not available for this property yet. Please contact the events team.
+                    </div>
+                  ) : (
+                    <div className="events-food-package-grid">
+                      {foodPackages.map((foodPackage) => {
+                        const isSelected = form.foodPackageId === foodPackage._id;
+                        return (
+                          <article
+                            className={`events-food-package-card${isSelected ? ' selected' : ''}`}
+                            key={foodPackage._id}
+                          >
+                            <div className="events-food-package-card-heading">
+                              <div>
+                                <h3>{foodPackage.name}</h3>
+                                <strong>
+                                  {foodPackage.currency || 'LKR'} {Number(foodPackage.pricePerPerson).toLocaleString()}
+                                  <span> / person</span>
+                                </strong>
+                              </div>
+                              {isSelected && (
+                                <span className="events-food-package-selected" aria-label="Selected">
+                                  <FaCheck />
+                                </span>
+                              )}
+                            </div>
+                            <p className="events-food-package-description">
+                              {foodPackage.description || 'A thoughtfully prepared menu for your event.'}
+                            </p>
+                            <ul>
+                              {(foodPackage.foodItems || []).map((item, index) => (
+                                <li key={`${foodPackage._id}-${index}`}>
+                                  <FaCheck aria-hidden="true" />
+                                  <span>{item}</span>
+                                </li>
+                              ))}
+                            </ul>
+                            <button
+                              type="button"
+                              className={`events-button ${isSelected ? 'events-button-selected' : 'events-button-outline'}`}
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                setForm((previous) => ({ ...previous, foodPackageId: foodPackage._id }));
+                                setErrors((previous) => ({ ...previous, foodPackageId: '' }));
+                              }}
+                            >
+                              {isSelected ? 'Selected' : 'Select Package'}
+                            </button>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {errors.foodPackageId && <small className="events-food-package-error">{errors.foodPackageId}</small>}
+                </section>
+                <div className="events-form-grid">
                   <label className="events-field-wide">
-                    Selected package
+                    Venue package (optional)
                     <select name="package" value={form.package} onChange={change}>
-                      <option value="">Choose a package</option>
+                      <option value="">Choose a venue package</option>
                       {packages.filter((pkg) => pkg.isActive !== false).map((p) => (
                         <option key={p.name} value={p.name}>
-                          {p.name} {p.price ? `(Rs. ${Number(p.price).toLocaleString()})` : ''}
+                          {p.name} {p.price ? `(${p.currency || 'LKR'} ${Number(p.price).toLocaleString()})` : ''}
                         </option>
                       ))}
-                      {packages.length === 0 && <option value="Bespoke Arrangement">Bespoke Arrangement</option>}
                     </select>
-                    {errors.package && <small>{errors.package}</small>}
                   </label>
                 </div>
                 {activeServices.length > 0 && (
@@ -585,9 +704,9 @@ const Events = () => {
                     </div>
                   </div>
                 )}
-                <div className="events-detail-grid" style={{ gridTemplateColumns: '1fr', marginBottom: '1rem' }}>
+                <div className="events-detail-grid events-pricing-legacy" style={{ gridTemplateColumns: '1fr', marginBottom: '1rem' }}>
                   <aside style={{ padding: '1rem', border: '1px solid #E2E8F0', borderRadius: '8px', background: '#F8FAFC' }}>
-                    <span style={{ display: 'block', color: '#64748B', fontSize: '0.78rem', textTransform: 'uppercase', fontWeight: 700 }}>Estimated event price</span>
+                    <span style={{ display: 'block', color: '#64748B', fontSize: '0.78rem', textTransform: 'uppercase', fontWeight: 700 }}>Estimated booking amount</span>
                     <strong style={{ display: 'block', color: 'var(--c-brass, #B68C48)', fontSize: '1.35rem', marginTop: '0.25rem' }}>
                       {estimateCurrency} {estimatedEventPrice.toLocaleString()}
                     </strong>
@@ -596,6 +715,25 @@ const Events = () => {
                     </small>
                   </aside>
                 </div>
+                <aside className="events-price-breakdown" aria-label="Estimated booking price breakdown">
+                  <h2>Estimated booking amount</h2>
+                  <dl>
+                    <div><dt>Venue fee</dt><dd>{estimateCurrency} {baseEstimate.toLocaleString()}</dd></div>
+                    {selectedPackage && (
+                      <div><dt>Venue package</dt><dd>{estimateCurrency} {packageEstimate.toLocaleString()}</dd></div>
+                    )}
+                    <div>
+                      <dt>
+                        Food ({Number(form.guests || 0).toLocaleString()} guests
+                        {selectedFoodPackage ? ` × ${estimateCurrency} ${Number(selectedFoodPackage.pricePerPerson).toLocaleString()}/person` : ''})
+                      </dt>
+                      <dd>{estimateCurrency} {foodEstimate.toLocaleString()}</dd>
+                    </div>
+                    <div><dt>Additional services</dt><dd>{estimateCurrency} {servicesEstimate.toLocaleString()}</dd></div>
+                    <div className="events-price-total"><dt>Estimated total</dt><dd>{estimateCurrency} {estimatedEventPrice.toLocaleString()}</dd></div>
+                  </dl>
+                  <p>This estimate uses your current guest count and selected options. Final details are confirmed by the hotel.</p>
+                </aside>
                 <h2>Additional requirements</h2>
                 <div className="events-form-grid">
                   <Field

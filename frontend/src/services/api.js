@@ -309,15 +309,21 @@ export const eventAPI = {
   getEventTypes: () => api.get('/events/types'),
   getVenues: (params) => api.get('/events/venues', { params }),
   getVenue: (idOrSlug) => api.get(`/events/venues/${idOrSlug}`),
+  getFoodPackages: (params) => api.get('/events/food-packages', { params }),
   checkAvailability: (params) => api.get('/events/availability', { params }),
   createBooking: (data) => api.post('/events/bookings', data),
   getBookingByRef: (ref) => api.get(`/events/bookings/${ref}`),
   getMyBookings: () => api.get('/events/my-bookings'),
   cancelMyBooking: (id, data) => api.put(`/events/my-bookings/${id}/cancel`, data),
+  getMyEventInvoice: (id) => api.get(`/events/my-bookings/${id}/invoice`),
   getEventBySlug: (slug) => api.get(`/events/${slug}`),
 
   // Staff & Admin Endpoints
-  getDashboardStats: () => api.get('/events/admin/dashboard-stats'),
+  getDashboardStats: (params) => api.get('/events/admin/dashboard-stats', { params }),
+  getAdminFoodPackages: (params) => api.get('/events/admin/food-packages', { params }),
+  createFoodPackage: (data) => api.post('/events/admin/food-packages', data),
+  updateFoodPackage: (id, data) => api.put(`/events/admin/food-packages/${id}`, data),
+  updateFoodPackageStatus: (id, isActive) => api.patch(`/events/admin/food-packages/${id}/status`, { isActive }),
   getAdminEvents: (params) => api.get('/events/admin/events', { params }),
   createEvent: (data) => api.post('/events/admin/events', data),
   getAdminEvent: (id) => api.get(`/events/admin/events/${id}`),
@@ -331,7 +337,13 @@ export const eventAPI = {
   deleteVenue: (id) => api.delete(`/events/admin/venues/${id}`),
 
   getAdminBookings: (params) => api.get('/events/admin/bookings', { params }),
-  updateBookingStatus: (id, data) => api.put(`/events/admin/bookings/${id}/status`, data)
+  updateBookingStatus: (id, data) => api.put(`/events/admin/bookings/${id}/status`, data),
+  finalizeBooking: (id, data) => api.post(`/events/admin/bookings/${id}/finalize`, data),
+  correctFinalBill: (id, data) => api.put(`/events/admin/bookings/${id}/final-bill`, data),
+  recordEventPayment: (id, data) => api.post(`/events/admin/bookings/${id}/payment`, data),
+  getAdminEventInvoice: (id) => api.get(`/events/admin/bookings/${id}/invoice`),
+  retryEventInvoice: (id) => api.post(`/events/admin/bookings/${id}/invoice/retry`),
+  retryEventHousekeeping: (id) => api.post(`/events/admin/bookings/${id}/housekeeping/retry`)
 };
 
 // Centralized Notification Management API
@@ -369,6 +381,17 @@ export const paymentAPI = {
   getFinancialAnalytics: (params) => api.get('/payments/financial-analytics', { params }),
   processRefund: (id, data) => api.post(`/payments/${id}/refund`, data),
   simulateSandboxPayment: (data) => api.post('/payments/simulate-sandbox-confirmation', data)
+};
+
+export const financialAPI = {
+  getOverview: (params) => api.get('/financial/overview', { params }),
+  getTransactions: (params) => api.get('/financial/transactions', { params }),
+  exportTransactions: (params) => api.get('/financial/transactions/export', { params, responseType: 'blob' }),
+  getExpenses: (params) => api.get('/financial/expenses', { params }),
+  getExpense: (id) => api.get(`/financial/expenses/${id}`),
+  createExpense: (data) => api.post('/financial/expenses', data),
+  updateExpense: (id, data) => api.put(`/financial/expenses/${id}`, data),
+  markExpensePaid: (id, data) => api.post(`/financial/expenses/${id}/pay`, data)
 };
 
 export default api;

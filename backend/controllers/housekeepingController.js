@@ -47,7 +47,19 @@ async function listTasks(req, res, assignedOnly = false) {
     if (status) query.status = pendingInspection ? "Completed" : status;
     if (priority) query.priority = priority;
 
-    const [tasks, current] = await Promise.all([
+    const eventTaskQuery = buildPropertyFilter(req, { eventBooking: { $exists: true, $ne: null } });
+    if (assignedOnly) eventTaskQuery.assignedTo = req.user.id;
+    else if (restrictUnassigned) {
+      eventTaskQuery.$and = [...(eventTaskQuery.$and || []), { $or: [
+        { assignedTo: req.user.id },
+        { assignedTo: null, status: { $in: ACTIVE_CLEANING_STATUSES } }
+      ] }];
+    }
+    if (status && !pendingInspection) eventTaskQuery.status = status;
+    if (pendingInspection) eventTaskQuery.status = { $in: [] };
+    if (priority) eventTaskQuery.priority = priority;
+
+    const [tasks, eventTasks, current] = await Promise.all([
       HousekeepingTask.find(query)
         .populate("assignedTo", "name email role phone")
         .populate("inspectedBy", "name email role")
@@ -60,10 +72,16 @@ async function listTasks(req, res, assignedOnly = false) {
         })
         .sort({ createdAt: -1, _id: -1 })
         .lean(),
+      HousekeepingTask.find(eventTaskQuery)
+        .populate("assignedTo", "name email role phone")
+        .populate("createdBy", "name email")
+        .populate("venue", "name location")
+        .populate("eventBooking", "confirmationNumber eventType date startTime endTime")
+        .sort({ createdAt: -1, _id: -1 })
+        .lean(),
       loadCurrentCleaningTasks(rooms)
     ]);
-
-    const result = tasks.filter(task => !restrictUnassigned || task.assignedTo ||
+    const roomResults = tasks.filter(task => !restrictUnassigned || task.assignedTo ||
       task.status !== "Completed" || String(current.get(String(task.room))?._id) === String(task._id)
     ).map(task => {
       const room = roomsById.get(String(task.room));
@@ -71,7 +89,15 @@ async function listTasks(req, res, assignedOnly = false) {
       const displayStatus = isCurrent && task.status === "Completed" ? "Pending Inspection" : task.status;
       return { ...task, room, isCurrent, displayStatus };
     });
-    res.json(pendingInspection ? result.filter(task => task.displayStatus === status) : result);
+    const eventResults = eventTasks.map((task) => ({
+      ...task,
+      room: null,
+      isCurrent: !["Completed", "Inspected"].includes(task.status),
+      displayStatus: task.status
+    }));
+    const combined = [...roomResults, ...eventResults]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    res.json(pendingInspection ? roomResults.filter(task => task.displayStatus === status) : combined);
   } catch (err) {
     console.error("Get housekeeping tasks error:", err);
     res.status(500).json({ error: "Failed to load housekeeping tasks" });
@@ -228,8 +254,12 @@ exports.inspectTask = async (req, res) => {
 // Get housekeeping staff list for assignment dropdown
 exports.getStaff = async (req, res) => {
   try {
+    const propertyFilter = req.propertyId
+      ? { $or: [{ property: req.propertyId }, { allowedProperties: req.propertyId }] }
+      : {};
     const staff = await User.find({
-      role: { $in: ["housekeeping", "staff", "manager", "admin"] }
+      role: { $in: ["housekeeping", "staff", "manager", "admin"] },
+      ...propertyFilter
     }).select("name email role phone");
 
     res.json(staff);

@@ -94,6 +94,7 @@ exports.getInvoice = async (req, res) => {
     const invoice = await Invoice.findById(id)
       .populate("guest")
       .populate("reservation")
+      .populate("eventBooking", "user property confirmationNumber")
       .populate("travelAgent")
       .populate("generatedBy", "name email");
 
@@ -101,14 +102,15 @@ exports.getInvoice = async (req, res) => {
       return res.status(404).json({ error: "Invoice not found" });
     }
 
-    if (
-      req.propertyId &&
-      invoice.property &&
+    if (req.user?.role === "customer") {
+      const ownerId = invoice.eventBooking?.user?._id || invoice.eventBooking?.user;
+      if (!invoice.eventBooking || String(ownerId) !== String(req.user.id) ||
+          (req.propertyId && String(invoice.property) !== String(req.propertyId))) {
+        return res.status(404).json({ error: "Invoice not found" });
+      }
+    } else if (req.propertyId && invoice.property &&
       invoice.property.toString() !== req.propertyId.toString() &&
-      req.user &&
-      req.user.role !== "customer" &&
-      req.user.role !== "admin"
-    ) {
+      !["admin", "super_admin"].includes(req.user?.role)) {
       return res.status(403).json({ error: "Access denied to invoice in another property" });
     }
 

@@ -1,8 +1,7 @@
 // frontend/src/services/api.js
 import axios from 'axios';
 
-const configuredAPIUrl = (process.env.REACT_APP_API_URL || 'https://hotel-pms-backe.vercel.app/api')
-  .trim()
+const configuredAPIUrl = (process.env.REACT_APP_API_URL?.trim() || 'https://hotel-pms-backend-4q5b.onrender.com/api')
   .replace(/\/+$/, '');
 const API_URL = /\/api$/i.test(configuredAPIUrl)
   ? configuredAPIUrl

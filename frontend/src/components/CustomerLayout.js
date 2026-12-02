@@ -13,7 +13,7 @@ const CustomerLayout = ({ children, variant = 'solid' }) => {
       <CustomerNavbar variant={variant} />
 
       <main 
-        className="guest-portal-main" 
+        className="guest-portal-main customer-page-transition"
         style={{ 
           paddingTop: variant === 'solid' ? '6rem' : '0',
           minHeight: 'calc(100vh - 420px)'

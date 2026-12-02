@@ -22,7 +22,7 @@ const DestinationDiningStory = () => {
         <div className="dest-container">
           <div className="dest-section-header">
             <span className="dest-eyebrow">HAUTE GASTRONOMIE & CEYLON HARVEST</span>
-            <h2 className="dest-heading">Discover Our Dining</h2>
+            <h2 className="dest-heading home-heading-bold">Discover Our Dining</h2>
             <p className="dest-lead">From the ocean’s freshest flavours to an international table inspired by the world, discover dining experiences designed to make your stay memorable.</p>
           </div>
           <div className="dest-dining-grid">

@@ -1,6 +1,6 @@
 // frontend/src/App.js
-import React, { useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import React, { useLayoutEffect, useState } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -338,10 +338,34 @@ const HotelWebsiteRoute = () => {
   return <CustomerHome />;
 };
 
+const isCustomerWebsitePath = (pathname) =>
+  pathname === '/' || /^\/(dining|restaurants|events|offers)(\/|$)/.test(pathname);
+
+function CustomerWebsiteScrollManager() {
+  const location = useLocation();
+  const isCustomerWebsitePage = isCustomerWebsitePath(location.pathname);
+
+  useLayoutEffect(() => {
+    const previousRestoration = window.history.scrollRestoration;
+    window.history.scrollRestoration = isCustomerWebsitePage ? 'manual' : 'auto';
+    return () => {
+      window.history.scrollRestoration = previousRestoration;
+    };
+  }, [isCustomerWebsitePage]);
+
+  useLayoutEffect(() => {
+    if (!isCustomerWebsitePage || location.hash) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [isCustomerWebsitePage, location.key, location.pathname, location.search, location.hash]);
+
+  return null;
+}
+
 function AppContent() {
   const { user } = useAuth();
   return (
     <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <CustomerWebsiteScrollManager />
       <Routes>
         {/* Destination Hotel Website Routes (Public & Customer-facing) */}
         <Route path="/" element={<HotelWebsiteRoute />} />

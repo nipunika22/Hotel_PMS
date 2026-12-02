@@ -57,7 +57,7 @@ const PropertyShowcase = ({ property, onBookClick, onExploreRoomsClick }) => {
       <div className="dest-container">
         <div className="dest-section-header">
           <span className="dest-eyebrow">OUR RESORT SANCTUARY</span>
-          <h2 className="dest-heading">Stay With Us</h2>
+          <h2 className="dest-heading home-heading-bold">Stay With Us</h2>
           <p className="dest-lead">
             Experience authentic Sri Lankan luxury at our primary island property, 
             where ocean breezes meet personalized hospitality.

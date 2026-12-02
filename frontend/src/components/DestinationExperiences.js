@@ -17,7 +17,7 @@ const DestinationExperiences = ({ destinationData }) => {
       <div className="dest-container">
         <div className="dest-section-header">
           <span className="dest-eyebrow">CURATED ISLAND JOURNEYS</span>
-          <h2 className="dest-heading">Sri Lankan Experiences</h2>
+          <h2 className="dest-heading home-heading-bold">Sri Lankan Experiences</h2>
           <p className="dest-lead">
             From secluded dawn catamarans to artisanal Ceylon tea tastings and wildlife safaris, 
             discover curated adventures that linger in memory.

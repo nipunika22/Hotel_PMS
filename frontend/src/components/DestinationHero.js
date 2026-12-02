@@ -54,7 +54,7 @@ const DestinationHero = ({ destinationData, onExploreClick, onBookClick }) => {
           <span>{destinationData?.badge || 'CEYLON SANCTUARY &bull; ISLAND OF SERENDIB'}</span>
         </div>
 
-        <h1 className="dest-hero-title">
+        <h1 className="dest-hero-title home-heading-bold">
           {destinationData?.heroHeadline || 'SRI LANKA'}
         </h1>
 

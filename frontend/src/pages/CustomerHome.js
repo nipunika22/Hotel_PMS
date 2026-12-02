@@ -414,7 +414,7 @@ const CustomerHome = () => {
   };
 
   return (
-    <div className="dest-page-root">
+    <div className="dest-page-root customer-home-transition">
       {/* ============================================================
           Navigation Header with Drawer
           ============================================================ */}
@@ -481,7 +481,7 @@ const CustomerHome = () => {
         <div className="dest-container">
           <div className="dest-section-header">
             <span className="dest-eyebrow">SANCTUARY ACCOMMODATIONS</span>
-            <h2 className="dest-heading">Suites & Stays</h2>
+            <h2 className="dest-heading home-heading-bold">Suites & Stays</h2>
             <p className="dest-lead">
               Carefully curated accommodations at Sri Lanka Main Property, offering bespoke 
               comfort, authentic artisanal furnishings, and serene coastal breezes.

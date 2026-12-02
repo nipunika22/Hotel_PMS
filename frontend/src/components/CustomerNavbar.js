@@ -1,5 +1,5 @@
 // frontend/src/components/CustomerNavbar.js
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   FaBars, 
@@ -33,9 +33,12 @@ const CustomerNavbar = ({ variant = 'transparent', onBookNowClick }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef(null);
+  const navLinkRefs = useRef({});
+  const [indicator, setIndicator] = useState({ x: 0, y: 0, width: 0, visible: false });
 
   const destinationData = getDestinationData('sri-lanka');
-  const isHomePage = location.pathname === '/' || location.pathname === '/customer-home';
+  const pathname = location.pathname.replace(/\/+$/, '') || '/';
+  const isHomePage = pathname === '/' || pathname === '/customer-home';
   const effectiveVariant = variant;
 
   // Handle scroll threshold for translucent header transition
@@ -87,16 +90,13 @@ const CustomerNavbar = ({ variant = 'transparent', onBookNowClick }) => {
   };
 
   const handleAnchorNav = (e, targetId) => {
-    if (isHomePage) {
-      e.preventDefault();
-      const el = document.getElementById(targetId);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
-        window.history.pushState(null, '', `#${targetId}`);
-      }
-    } else {
-      navigate(`/#${targetId}`);
+    e.preventDefault();
+    const targetHash = `#${targetId}`;
+    if (isHomePage && location.pathname === '/' && location.hash === targetHash) {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
     }
+    navigate(`/${targetHash}`);
   };
 
   const handleLogout = () => {
@@ -108,11 +108,54 @@ const CustomerNavbar = ({ variant = 'transparent', onBookNowClick }) => {
   const isNavScrolled = effectiveVariant === 'solid' || scrolled;
 
   // Active state indicators
-  const isHomeActive = location.pathname === '/' && !location.hash;
-  const isRoomsActive = location.hash === '#rooms';
-  const isDiningActive = location.pathname.startsWith('/dining') || location.pathname.startsWith('/restaurants');
-  const isEventsActive = location.pathname.startsWith('/events');
-  const isOffersActive = location.pathname.startsWith('/offers');
+  const isRoomsActive = isHomePage && location.hash === '#rooms';
+  const isHomeActive = isHomePage && !isRoomsActive;
+  const isDiningActive = pathname.startsWith('/dining') || pathname.startsWith('/restaurants');
+  const isEventsActive = pathname.startsWith('/events');
+  const isOffersActive = pathname.startsWith('/offers');
+  const activeTab = isRoomsActive ? 'rooms'
+    : isHomeActive ? 'home'
+      : isDiningActive ? 'dining'
+        : isEventsActive ? 'events'
+          : isOffersActive ? 'offers' : null;
+
+  useLayoutEffect(() => {
+    const activeLink = navLinkRefs.current[activeTab];
+    if (!activeLink) {
+      setIndicator((current) => current.visible ? { ...current, visible: false } : current);
+      return undefined;
+    }
+
+    const updateIndicator = () => {
+      setIndicator({
+        x: activeLink.offsetLeft,
+        y: activeLink.offsetTop + activeLink.offsetHeight - 2,
+        width: activeLink.offsetWidth,
+        visible: true
+      });
+    };
+
+    updateIndicator();
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updateIndicator)
+      : null;
+    resizeObserver?.observe(activeLink);
+    resizeObserver?.observe(activeLink.parentElement);
+    window.addEventListener('resize', updateIndicator);
+    return () => {
+      window.removeEventListener('resize', updateIndicator);
+      resizeObserver?.disconnect();
+    };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!isHomePage || !location.hash) return undefined;
+    const targetId = decodeURIComponent(location.hash.slice(1));
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isHomePage, location.hash]);
 
   // Customer identity
   const fullName = (user?.name || '').trim();
@@ -139,45 +182,64 @@ const CustomerNavbar = ({ variant = 'transparent', onBookNowClick }) => {
           <nav className="dest-nav-center" aria-label="Main Navigation">
             <Link 
               to="/" 
+              ref={(node) => { navLinkRefs.current.home = node; }}
               className={`dest-nav-link ${isHomeActive ? 'active' : ''}`}
+              aria-current={isHomeActive ? 'page' : undefined}
               onClick={(e) => {
                 if (location.pathname === '/' && !location.hash) {
                   e.preventDefault();
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
                 }
               }}
             >
               Home
             </Link>
 
-            <a 
-              href="/#rooms" 
+            <Link
+              to="/#rooms"
+              ref={(node) => { navLinkRefs.current.rooms = node; }}
               className={`dest-nav-link ${isRoomsActive ? 'active' : ''}`}
               onClick={(e) => handleAnchorNav(e, 'rooms')}
+              aria-current={isRoomsActive ? 'page' : undefined}
             >
               Stay &amp; Suites
-            </a>
+            </Link>
 
             <Link 
               to="/dining" 
+              ref={(node) => { navLinkRefs.current.dining = node; }}
               className={`dest-nav-link ${isDiningActive ? 'active' : ''}`}
+              aria-current={isDiningActive ? 'page' : undefined}
             >
               Dining
             </Link>
 
             <Link 
               to="/events" 
+              ref={(node) => { navLinkRefs.current.events = node; }}
               className={`dest-nav-link ${isEventsActive ? 'active' : ''}`}
+              aria-current={isEventsActive ? 'page' : undefined}
             >
               Events
             </Link>
 
             <Link 
               to="/offers" 
+              ref={(node) => { navLinkRefs.current.offers = node; }}
               className={`dest-nav-link ${isOffersActive ? 'active' : ''}`}
+              aria-current={isOffersActive ? 'page' : undefined}
             >
               Offers
             </Link>
+            <span
+              className="dest-nav-indicator"
+              aria-hidden="true"
+              style={{
+                width: `${indicator.width}px`,
+                transform: `translate(${indicator.x}px, ${indicator.y}px)`,
+                opacity: indicator.visible ? 1 : 0
+              }}
+            />
           </nav>
 
           {/* =======================================================

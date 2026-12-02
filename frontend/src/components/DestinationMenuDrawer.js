@@ -16,11 +16,13 @@ const DestinationMenuDrawer = ({ isOpen, onClose, destinationData }) => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const isHomeActive = location.pathname === '/' && !location.hash;
-  const isRoomsActive = location.hash === '#rooms';
-  const isDiningActive = location.pathname.startsWith('/dining') || location.pathname.startsWith('/restaurants');
-  const isEventsActive = location.pathname.startsWith('/events');
-  const isOffersActive = location.pathname.startsWith('/offers');
+  const pathname = location.pathname.replace(/\/+$/, '') || '/';
+  const isHomePage = pathname === '/' || pathname === '/customer-home';
+  const isRoomsActive = isHomePage && location.hash === '#rooms';
+  const isHomeActive = isHomePage && !isRoomsActive;
+  const isDiningActive = pathname.startsWith('/dining') || pathname.startsWith('/restaurants');
+  const isEventsActive = pathname.startsWith('/events');
+  const isOffersActive = pathname.startsWith('/offers');
   const isExperiencesActive = location.hash === '#experiences';
 
   // Close on Escape key
@@ -157,13 +159,13 @@ const DestinationMenuDrawer = ({ isOpen, onClose, destinationData }) => {
                 </>
               ) : (
                 <>
-                  <li className="dest-drawer-item">
-                    <Link to="/login" className="dest-drawer-link" onClick={handleLinkClick} style={{ color: 'var(--c-brass)' }}>
-                      Login
+                  <li className="dest-drawer-item dest-drawer-auth-item">
+                    <Link to="/login" className="dest-drawer-link dest-drawer-auth-link dest-drawer-auth-signin" onClick={handleLinkClick}>
+                      Sign In
                     </Link>
                   </li>
-                  <li className="dest-drawer-item">
-                    <Link to="/register" className="dest-drawer-link" onClick={handleLinkClick}>
+                  <li className="dest-drawer-item dest-drawer-auth-item">
+                    <Link to="/register" className="dest-drawer-link dest-drawer-auth-link dest-drawer-auth-signup" onClick={handleLinkClick}>
                       Sign Up
                     </Link>
                   </li>

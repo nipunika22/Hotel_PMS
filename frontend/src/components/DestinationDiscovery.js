@@ -9,7 +9,7 @@ const DestinationDiscovery = ({ destinationData }) => {
       <div className="dest-container">
         <div className="dest-section-header">
           <span className="dest-eyebrow">DESTINATION DISCOVERY</span>
-          <h2 className="dest-heading">Discover Sri Lanka</h2>
+          <h2 className="dest-heading home-heading-bold">Discover Sri Lanka</h2>
           <p className="dest-lead">
             An ancient island blessed with golden coastlines, emerald highlands, 
             roaming wildlife sanctuaries, and enduring cultural heritage.

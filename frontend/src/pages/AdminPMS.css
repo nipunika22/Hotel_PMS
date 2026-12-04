@@ -705,6 +705,24 @@
 .app-container .sidebar-footer { background: rgba(8,28,22,.3) !important; }
 .app-container .sidebar-logout-btn { border-radius: 8px; }
 
+/* Finance dashboard: keep the wide ledger inside its own scroll area on mobile. */
+.finance-dashboard-page { min-width: 0; max-width: 100%; }
+.finance-transactions-table-wrap { width: 100%; max-width: 100%; min-width: 0; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.finance-transactions-table { max-width: none; }
+@media (max-width: 760px) {
+  .finance-dashboard-page { padding: 1rem !important; }
+  .finance-custom-date-range { flex-wrap: wrap; max-width: 100%; }
+  .finance-custom-date-range input { min-width: 0; max-width: 100%; }
+  .finance-transactions-pagination { flex-wrap: wrap; gap: .75rem; }
+}
+@media (max-width: 420px) {
+  .finance-dashboard-page { padding: .75rem !important; }
+  .finance-custom-date-range { width: 100%; }
+  .finance-custom-date-range input { flex: 1 1 130px; }
+  .finance-transactions-pagination > div { width: 100%; }
+  .finance-transactions-pagination > div .btn { flex: 1; }
+}
+
 .app-container .content-wrapper { padding: 0; }
 .admin-dashboard { width: min(100%, 1500px); margin: 0 auto; }
 .admin-dashboard-heading {

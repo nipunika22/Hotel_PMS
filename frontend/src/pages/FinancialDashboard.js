@@ -291,7 +291,7 @@ const FinancialDashboard = () => {
   const trendLabels = trends.map((item) => item.date);
 
   return (
-    <div className="pms-page-container" style={{ padding: '1.5rem 2rem', fontFamily: "'Poppins', sans-serif" }}>
+    <div className="pms-page-container finance-dashboard-page" style={{ padding: '1.5rem 2rem', fontFamily: "'Poppins', sans-serif" }}>
       {/* Top Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
@@ -384,7 +384,7 @@ const FinancialDashboard = () => {
 
         {/* Custom date range inputs */}
         {dateRangeMode === 'custom' && (
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <div className="finance-custom-date-range" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <input
               type="date"
               value={startDate}
@@ -646,8 +646,8 @@ const FinancialDashboard = () => {
           </label>
         </div>
         {loading ? <p>Loading transactions…</p> : transactions.length === 0 ? <p>No financial activity for this period.</p> : (
-          <div style={{ overflowX: 'auto', marginTop: '1rem' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 850, fontSize: '0.85rem' }}>
+          <div className="finance-transactions-table-wrap" style={{ overflowX: 'auto', marginTop: '1rem' }}>
+            <table className="finance-transactions-table" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 850, fontSize: '0.85rem' }}>
               <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid #E2E8F0' }}>
                 {['Reference', 'Date', 'Type', 'Department', 'Description', 'Method', 'Amount', 'Status', 'Action'].map((column) =>
                   <th key={column} style={{ padding: '0.65rem' }}>{column}</th>
@@ -681,7 +681,7 @@ const FinancialDashboard = () => {
           </div>
         )}
         {transactionPagination && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
+          <div className="finance-transactions-pagination" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
             <span>Page {transactionPagination.page} of {transactionPagination.pages} · {transactionPagination.total} matching records</span>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button type="button" className="btn btn-sm btn-outline-secondary" disabled={transactionPage <= 1} onClick={() => setTransactionPage((current) => current - 1)}>Previous</button>

@@ -23,12 +23,13 @@
 .invoice-date-filter { display: grid; gap: .2rem; min-width: 0; color: #77857c; font-size: .62rem; font-weight: 680; }
 .invoice-date-filter .form-control { width: 100%; min-width: 0; min-height: 40px; padding: .4rem; font-size: .68rem; }
 .invoice-clear-filters { min-height: 38px; padding: .4rem .5rem; color: #64766b; font-size: .68rem; white-space: nowrap; }
-.invoice-list-table-card { overflow: hidden; margin: 0; padding: 0; border: 1px solid var(--invoice-line); border-radius: 12px; box-shadow: 0 5px 18px rgba(25,57,41,.035); }
-.invoice-list-table-card .table-container { max-width: 100%; overflow-x: auto; }
+.invoice-list-table-card { min-width: 0; max-width: 100%; overflow: hidden; margin: 0; padding: 0; border: 1px solid var(--invoice-line); border-radius: 12px; box-shadow: 0 5px 18px rgba(25,57,41,.035); }
+.invoice-list-table-card .table-container { display: block; width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .invoice-list-table { min-width: 1400px; margin: 0; }
 .invoice-list-table th { padding: .75rem .7rem; color: #6e7d74; background: #f6f8f6; font-size: .63rem; font-weight: 720; letter-spacing: .06em; white-space: nowrap; }
 .invoice-list-table td { padding: .75rem .7rem; color: #53645a; font-size: .72rem; vertical-align: middle; }
 .invoice-list-table tbody tr:hover { background: #fbfcfb; }
+.invoice-list-table-card .table-actions { min-width: 44px; justify-content: center; }
 .invoice-number-cell { color: #294b38; white-space: nowrap; }
 .invoice-money-cell { color: #314e3d !important; text-align: right; white-space: nowrap; }
 .invoice-money-cell.is-paid { color: #39734b !important; }

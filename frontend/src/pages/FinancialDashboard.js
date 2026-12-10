@@ -17,8 +17,58 @@ import { ArcElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, LineE
 import { Doughnut, Line } from 'react-chartjs-2';
 import { toast } from 'react-toastify';
 import '../components/PaymentModal.css';
+import './FinancialDashboard.css';
+import * as XLSX from 'xlsx';
 
 ChartJS.register(ArcElement, CategoryScale, Legend, LinearScale, LineElement, PointElement, Tooltip);
+
+const formatLkr = (amount) => `LKR ${(Number(amount) || 0).toLocaleString('en-LK', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+})}`;
+
+const formatExportCurrency = async (blob, format) => {
+  const xlsxModule = await import('xlsx');
+  const XLSX = xlsxModule.default || xlsxModule;
+  const workbook = XLSX.read(await blob.arrayBuffer(), { type: 'array' });
+  const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+  if (!worksheet?.['!ref']) return blob;
+
+  const range = XLSX.utils.decode_range(worksheet['!ref']);
+  let currencyColumn = -1;
+  for (let column = range.s.c; column <= range.e.c; column += 1) {
+    const header = worksheet[XLSX.utils.encode_cell({ r: range.s.r, c: column })]?.v;
+    if (String(header).toLowerCase() === 'currency') {
+      currencyColumn = column;
+      break;
+    }
+  }
+
+  if (currencyColumn < 0) return blob;
+  for (let row = range.s.r + 1; row <= range.e.r; row += 1) {
+    const cell = XLSX.utils.encode_cell({ r: row, c: currencyColumn });
+    worksheet[cell] = { t: 's', v: 'LKR' };
+  }
+
+  if (format === 'csv') {
+    return new Blob([XLSX.write(workbook, { bookType: 'csv', type: 'string' })], {
+      type: 'text/csv;charset=utf-8'
+    });
+  }
+  return new Blob([XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  });
+};
+
+const currencyTooltip = {
+  callbacks: {
+    label: (context) => {
+      const amount = typeof context.parsed === 'object' ? context.parsed.y : context.parsed;
+      const series = context.dataset.label ? `${context.dataset.label}: ` : '';
+      return `${series}${formatLkr(amount)}`;
+    }
+  }
+};
 
 const createEmptyExpenseForm = () => ({
   title: '', description: '', category: 'Other', department: 'Other',
@@ -206,7 +256,7 @@ const FinancialDashboard = () => {
         search: transactionSearch || undefined,
       };
       const response = await financialAPI.exportTransactions({ ...params, format });
-      const file = new Blob([response.data]);
+      const file = await formatExportCurrency(response.data, format);
       const url = window.URL.createObjectURL(file);
       const link = document.createElement('a');
       link.href = url;
@@ -291,7 +341,7 @@ const FinancialDashboard = () => {
   const trendLabels = trends.map((item) => item.date);
 
   return (
-    <div className="pms-page-container finance-dashboard-page" style={{ padding: '1.5rem 2rem', fontFamily: "'Poppins', sans-serif" }}>
+    <div className="pms-page-container finance-dashboard-page" style={{ fontFamily: "'Poppins', sans-serif" }}>
       {/* Top Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
@@ -459,7 +509,7 @@ const FinancialDashboard = () => {
             <FaCheckCircle style={{ color: '#059669' }} />
           </div>
           <div className="pms-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-            {analytics?.currency || 'LKR'} {Number(totalRevenue).toLocaleString()}
+            {formatLkr(totalRevenue)}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
             {summary.successfulTransactions || 0} successfully collected payments
@@ -474,7 +524,7 @@ const FinancialDashboard = () => {
             <FaMoneyBillWave style={{ color: '#B68C48' }} />
           </div>
           <div className="pms-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-            {analytics?.currency || 'LKR'} {Number(netRevenue).toLocaleString()}
+            {formatLkr(netRevenue)}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
             Gross less authorized refunds
@@ -489,7 +539,7 @@ const FinancialDashboard = () => {
             <FaUndo style={{ color: '#DC2626' }} />
           </div>
           <div className="pms-kpi-val" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#991B1B', marginTop: '0.5rem' }}>
-            {analytics?.currency || 'LKR'} {Number(totalRefunds).toLocaleString()}
+            {formatLkr(totalRefunds)}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
             {summary.totalRefundedCount || 0} refund transactions
@@ -504,7 +554,7 @@ const FinancialDashboard = () => {
             <FaClock style={{ color: '#D97706' }} />
           </div>
           <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-            {analytics?.currency || 'LKR'} {Number(summary.pendingExpenses || 0).toLocaleString()}
+            {formatLkr(summary.pendingExpenses)}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
             {summary.pendingExpenseCount || 0} recorded unpaid expenses
@@ -519,7 +569,7 @@ const FinancialDashboard = () => {
             <FaFileInvoiceDollar style={{ color: '#4F46E5' }} />
           </div>
           <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-            {analytics?.currency || 'LKR'} {Number(summary.outstandingReceivables || 0).toLocaleString()}
+            {formatLkr(summary.outstandingReceivables)}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.25rem' }}>
             Issued invoice balances only
@@ -534,14 +584,14 @@ const FinancialDashboard = () => {
           <div key={label} style={{ background: '#FFFFFF', padding: '1.5rem', borderRadius: '0.85rem', border: '1px solid #E2E8F0', borderLeft: `4px solid ${color}`, boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color, textTransform: 'uppercase' }}>{label}</div>
             <div className="pms-kpi-val" style={{ fontSize: '1.65rem', fontWeight: 800, color: '#162E24', marginTop: '0.5rem' }}>
-              {typeof amount === 'string' ? amount : `${analytics?.currency || 'LKR'} ${Number(amount || 0).toLocaleString()}`}
+              {typeof amount === 'string' ? amount : formatLkr(amount)}
             </div>
           </div>
         ))}
       </div>
 
       {/* Grid: Revenue Breakdown by Purpose & Revenue by Property */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
+      <div className="finance-analytics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
         {/* Purpose Breakdown */}
         <div style={{ background: '#FFFFFF', borderRadius: '0.75rem', border: '1px solid #E2E8F0', padding: '1.5rem' }}>
           <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#162E24', margin: '0 0 1.25rem 0' }}>
@@ -553,7 +603,7 @@ const FinancialDashboard = () => {
               No confirmed revenue recorded in this period.
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div className="finance-revenue-breakdown" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {analytics.revenueByDepartment.map((item) => {
                 const pct = netRevenue > 0 ? Math.round((item.amount / netRevenue) * 100) : 0;
                 return (
@@ -561,7 +611,7 @@ const FinancialDashboard = () => {
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '0.35rem' }}>
                       <strong style={{ color: '#162E24' }}>{item.department}</strong>
                       <span>
-                        {analytics.currency} {Number(item.amount).toLocaleString()} <span style={{ color: '#64748B' }}>({pct}%)</span>
+                        {formatLkr(item.amount)} <span style={{ color: '#64748B' }}>({pct}%)</span>
                       </span>
                     </div>
                     <div style={{ width: '100%', height: '8px', background: '#F1F5F9', borderRadius: '4px', overflow: 'hidden' }}>
@@ -582,14 +632,14 @@ const FinancialDashboard = () => {
               <Doughnut data={{
                 labels: analytics.expensesByCategory.map((item) => item.category),
                 datasets: [{ data: analytics.expensesByCategory.map((item) => item.amount), backgroundColor: ['#345B4A', '#B68C48', '#DC2626', '#4F46E5', '#0891B2', '#D97706', '#64748B'] }]
-              }} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }} />
+              }} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: currencyTooltip } }} />
             </div>
           ) : <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>No paid operational expenses recorded.</div>}
         </div>
       </div>
 
       {/* Payment Methods & Timeline */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
+      <div className="finance-analytics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
         <div style={{ background: '#FFFFFF', borderRadius: '0.75rem', border: '1px solid #E2E8F0', padding: '1.5rem' }}>
           <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#162E24', margin: '0 0 1.25rem 0' }}>
             {typeFilter === 'Refund' ? 'Refunds by Payment Method' : 'Gross Collected by Payment Method'}
@@ -602,13 +652,13 @@ const FinancialDashboard = () => {
                 <Doughnut data={{
                   labels: analytics.paymentMethods.map((item) => item.method),
                   datasets: [{ data: analytics.paymentMethods.map((item) => item.amount), backgroundColor: ['#345B4A', '#B68C48', '#DC2626', '#4F46E5', '#0891B2', '#D97706', '#64748B'] }]
-                }} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }} />
+                }} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: currencyTooltip } }} />
               </div>
               <div style={{ display: 'grid', gap: '0.5rem', marginTop: '1rem' }}>
                 {analytics.paymentMethods.map((item) => (
                   <div key={item.method} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #E2E8F0', padding: '0.5rem 0' }}>
                     <span>{item.method} ({item.count})</span>
-                    <strong>{analytics.currency} {Number(item.amount).toLocaleString()}</strong>
+                    <strong>{formatLkr(item.amount)}</strong>
                   </div>
                 ))}
               </div>
@@ -625,11 +675,16 @@ const FinancialDashboard = () => {
               <Line data={{
                 labels: trendLabels,
                 datasets: [
-                  { label: 'Net collected revenue', data: trends.map((item) => item.revenue), borderColor: '#059669', tension: 0.25 },
-                  { label: 'Paid expenses', data: trends.map((item) => item.expenses), borderColor: '#DC2626', tension: 0.25 },
-                  { label: 'Net cash income', data: trends.map((item) => item.netIncome), borderColor: '#4F46E5', tension: 0.25 }
+                  { label: 'Net collected revenue (LKR)', data: trends.map((item) => item.revenue), borderColor: '#059669', tension: 0.25 },
+                  { label: 'Paid expenses (LKR)', data: trends.map((item) => item.expenses), borderColor: '#DC2626', tension: 0.25 },
+                  { label: 'Net cash income (LKR)', data: trends.map((item) => item.netIncome), borderColor: '#4F46E5', tension: 0.25 }
                 ]
-              }} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }} />
+              }} options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom' }, tooltip: currencyTooltip },
+                scales: { y: { ticks: { callback: (value) => formatLkr(value) } } }
+              }} />
             </div>
           )}
         </div>
@@ -663,7 +718,7 @@ const FinancialDashboard = () => {
                     <td style={{ padding: '0.65rem' }}>{row.description}</td>
                     <td style={{ padding: '0.65rem' }}>{row.paymentMethod || '—'}</td>
                     <td style={{ padding: '0.65rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {row.type === 'Refund' ? '−' : ''}{row.currency} {Number(row.amount || 0).toLocaleString()}
+                      {row.type === 'Refund' ? '−' : ''}{formatLkr(row.amount)}
                     </td>
                     <td style={{ padding: '0.65rem' }}>{row.status}</td>
                     <td style={{ padding: '0.65rem' }}>
@@ -712,7 +767,7 @@ const FinancialDashboard = () => {
               <label>Receipt reference<input maxLength="160" value={expenseForm.receiptReference} onChange={(event) => setExpenseForm({ ...expenseForm, receiptReference: event.target.value })} /></label>
             </div>
             <p style={{ margin: 0, color: '#64748B' }}>
-              Estimated amount: {analytics?.currency || 'LKR'} {((Number(expenseForm.quantity) || 0) * (Number(expenseForm.unitCost) || 0)).toLocaleString()} · final amount is calculated by the server.
+              Estimated amount: {formatLkr((Number(expenseForm.quantity) || 0) * (Number(expenseForm.unitCost) || 0))} · final amount is calculated by the server.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button type="button" className="btn btn-outline-secondary" onClick={() => { setExpenseModal(false); setEditingExpenseId(null); }}>Cancel</button>

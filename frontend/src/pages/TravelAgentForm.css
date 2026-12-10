@@ -1,0 +1,96 @@
+.travel-agent-form-page .content-wrapper {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.travel-agent-form-subtitle {
+  color: #64748b;
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+}
+
+.travel-agent-form-card {
+  padding: clamp(1rem, 3vw, 2rem);
+  border-color: #e2e8f0;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.045);
+}
+
+.travel-agent-form-section + .travel-agent-form-section {
+  margin-top: 1.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid #e8edf2;
+}
+
+.travel-agent-section-title {
+  margin-bottom: 1.15rem;
+  color: #172b4d;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.travel-agent-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.25rem;
+}
+
+.travel-agent-form-grid .form-group {
+  min-width: 0;
+  margin-bottom: 1rem;
+}
+
+.travel-agent-form .form-label {
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+}
+
+.travel-agent-form .form-control {
+  min-height: 44px;
+}
+
+.travel-agent-form .form-control[type='number'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.travel-agent-form .form-help {
+  line-height: 1.45;
+}
+
+.travel-agent-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #e8edf2;
+}
+
+.travel-agent-form-actions .btn {
+  min-width: 132px;
+  min-height: 42px;
+}
+
+@media (max-width: 600px) {
+  .travel-agent-form-page .topbar {
+    align-items: flex-start;
+    min-height: auto;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+  }
+
+  .travel-agent-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .travel-agent-form-grid .form-group.full-width {
+    grid-column: auto;
+  }
+
+  .travel-agent-form-actions {
+    flex-direction: column-reverse;
+  }
+
+  .travel-agent-form-actions .btn {
+    width: 100%;
+  }
+}

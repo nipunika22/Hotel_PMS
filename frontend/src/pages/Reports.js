@@ -5,8 +5,13 @@ import { FaChartBar, FaFileAlt, FaUsers, FaPlane, FaDollarSign } from 'react-ico
 import { reservationAPI, roomAPI, guestAPI, travelAgentAPI, invoiceAPI, guestExpenseAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
+import './Reports.css';
 
 const percentage = (part, total) => (total > 0 ? (part / total) * 100 : 0).toFixed(1);
+const formatLkr = (amount) => `LKR ${(Number(amount) || 0).toLocaleString('en-LK', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+})}`;
 
 const Reports = () => {
   const [loading, setLoading] = useState(false);
@@ -91,7 +96,7 @@ const Reports = () => {
   }
 
   return (
-    <div>
+    <div className="reports-page">
       <div className="topbar">
         <h1 className="topbar-title">Reports & Analytics</h1>
         <div className="topbar-actions">
@@ -101,31 +106,34 @@ const Reports = () => {
         </div>
       </div>
 
-      <div className="content-wrapper">
+      <div className="content-wrapper reports-content">
         {/* Date Range Selector */}
-        <div className="card" style={{ marginBottom: '2rem' }}>
-          <h3 style={{ marginBottom: '1rem' }}>Report Period</h3>
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <div>
+        <div className="card reports-period-card">
+          <div className="reports-period-heading">
+            <h3>Report Period</h3>
+            <p>Select a date range to refresh the reports below.</p>
+          </div>
+          <div className="reports-period-controls">
+            <div className="reports-date-field">
               <label className="form-label">Start Date</label>
               <DatePicker
                 selected={dateRange.startDate}
                 onChange={(date) => setDateRange({ ...dateRange, startDate: date })}
-                className="form-control"
+                className="form-control reports-date-picker"
                 dateFormat="MMM dd, yyyy"
               />
             </div>
-            <div>
+            <div className="reports-date-field">
               <label className="form-label">End Date</label>
               <DatePicker
                 selected={dateRange.endDate}
                 onChange={(date) => setDateRange({ ...dateRange, endDate: date })}
                 minDate={dateRange.startDate}
-                className="form-control"
+                className="form-control reports-date-picker"
                 dateFormat="MMM dd, yyyy"
               />
             </div>
-            <div style={{ paddingTop: '1.75rem' }}>
+            <div className="reports-period-action">
               <button onClick={generateReports} className="btn btn-primary" disabled={loading}>
                 Apply
               </button>
@@ -134,7 +142,7 @@ const Reports = () => {
         </div>
 
         {/* Occupancy Report */}
-        <div className="card">
+        <div className="card reports-card">
           <div className="card-header">
             <h3 className="card-title">
               <FaChartBar style={{ marginRight: '0.5rem' }} />
@@ -143,39 +151,39 @@ const Reports = () => {
           </div>
           
           {stats.occupancy && (
-            <div className="stats-grid">
-              <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#2563eb' }}>
+            <div className="stats-grid reports-stats-grid">
+              <div className="reports-stat">
+                <div className="reports-stat-value reports-stat-blue">
                   {stats.occupancy.totalRooms}
                 </div>
-                <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                <div className="reports-stat-label">
                   Total Rooms
                 </div>
               </div>
 
-              <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#10b981' }}>
+              <div className="reports-stat">
+                <div className="reports-stat-value reports-stat-green">
                   {stats.occupancy.availableRooms}
                 </div>
-                <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                <div className="reports-stat-label">
                   Available
                 </div>
               </div>
 
-              <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#ef4444' }}>
+              <div className="reports-stat">
+                <div className="reports-stat-value reports-stat-red">
                   {stats.occupancy.occupiedRooms}
                 </div>
-                <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                <div className="reports-stat-label">
                   Occupied
                 </div>
               </div>
 
-              <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#f59e0b' }}>
+              <div className="reports-stat">
+                <div className="reports-stat-value reports-stat-amber">
                   {stats.occupancy.occupancyRate}%
                 </div>
-                <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                <div className="reports-stat-label">
                   Occupancy Rate
                 </div>
               </div>
@@ -184,7 +192,7 @@ const Reports = () => {
         </div>
 
         {/* Revenue Report */}
-        <div className="card">
+        <div className="card reports-card">
           <div className="card-header">
             <h3 className="card-title">
               <FaDollarSign style={{ marginRight: '0.5rem' }} />
@@ -197,30 +205,30 @@ const Reports = () => {
 
           {stats.revenue && (
             <>
-              <div className="stats-grid">
-                <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
-                    ₹{(invoiceSummary?.totalAmount || 0).toLocaleString()}
+              <div className="stats-grid reports-stats-grid reports-revenue-grid">
+                <div className="reports-stat">
+                  <div className="reports-money-value reports-stat-green">
+                    {formatLkr(invoiceSummary?.totalAmount)}
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                  <div className="reports-stat-label">
                     Total Revenue
                   </div>
                 </div>
 
-                <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#3b82f6' }}>
-                    ₹{(invoiceSummary?.totalPaid || 0).toLocaleString()}
+                <div className="reports-stat">
+                  <div className="reports-money-value reports-stat-blue">
+                    {formatLkr(invoiceSummary?.totalPaid)}
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                  <div className="reports-stat-label">
                     Collected
                   </div>
                 </div>
 
-                <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#f59e0b' }}>
-                    ₹{(invoiceSummary?.totalDue || 0).toLocaleString()}
+                <div className="reports-stat">
+                  <div className="reports-money-value reports-stat-amber">
+                    {formatLkr(invoiceSummary?.totalDue)}
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                  <div className="reports-stat-label">
                     Pending
                   </div>
                 </div>
@@ -246,7 +254,7 @@ const Reports = () => {
         </div>
 
         {/* Booking Source Report */}
-        <div className="card">
+        <div className="card reports-card">
           <div className="card-header">
             <h3 className="card-title">
               <FaFileAlt style={{ marginRight: '0.5rem' }} />
@@ -297,7 +305,7 @@ const Reports = () => {
         </div>
 
         {/* Guest Analytics */}
-        <div className="card">
+        <div className="card reports-card">
           <div className="card-header">
             <h3 className="card-title">
               <FaUsers style={{ marginRight: '0.5rem' }} />
@@ -346,7 +354,7 @@ const Reports = () => {
                       <th>Rank</th>
                       <th>Guest Name</th>
                       <th>Total Stays</th>
-                      <th>Total Spent</th>
+                      <th>Total Spent (LKR)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -355,7 +363,7 @@ const Reports = () => {
                         <td><strong>#{index + 1}</strong></td>
                         <td>{guest.firstName} {guest.lastName}</td>
                         <td>{guest.totalStays}</td>
-                        <td><strong>₹{guest.totalSpent?.toLocaleString()}</strong></td>
+                        <td><strong>{formatLkr(guest.totalSpent)}</strong></td>
                       </tr>
                     ))}
                   </tbody>
@@ -366,7 +374,7 @@ const Reports = () => {
         </div>
 
         {/* Travel Agent Performance */}
-        <div className="card">
+        <div className="card reports-card">
           <div className="card-header">
             <h3 className="card-title">
               <FaPlane style={{ marginRight: '0.5rem' }} />
@@ -376,30 +384,30 @@ const Reports = () => {
 
           {stats.agentStats && (
             <>
-              <div className="stats-grid">
-                <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#2563eb' }}>
+              <div className="stats-grid reports-stats-grid">
+                <div className="reports-stat">
+                  <div className="reports-stat-value reports-stat-blue">
                     {stats.agentStats.totalAgents}
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                  <div className="reports-stat-label">
                     Total Agents
                   </div>
                 </div>
 
-                <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
+                <div className="reports-stat">
+                  <div className="reports-stat-value reports-stat-green">
                     {stats.agentStats.activeAgents}
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                  <div className="reports-stat-label">
                     Active Agents
                   </div>
                 </div>
 
-                <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                  <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#f59e0b' }}>
-                    ₹{(stats.agentStats.totalRevenue || 0).toLocaleString()}
+                <div className="reports-stat">
+                  <div className="reports-money-value reports-stat-amber">
+                    {formatLkr(stats.agentStats.totalRevenue)}
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.5rem' }}>
+                  <div className="reports-stat-label">
                     Total Revenue
                   </div>
                 </div>
@@ -416,7 +424,7 @@ const Reports = () => {
                           <th>Company</th>
                           <th>Agent Code</th>
                           <th>Bookings</th>
-                          <th>Revenue</th>
+                          <th>Revenue (LKR)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -426,7 +434,7 @@ const Reports = () => {
                             <td>{agent.companyName}</td>
                             <td><span className="badge badge-info">{agent.agentCode}</span></td>
                             <td>{agent.totalBookings}</td>
-                            <td><strong>₹{agent.totalRevenue?.toLocaleString()}</strong></td>
+                            <td><strong>{formatLkr(agent.totalRevenue)}</strong></td>
                           </tr>
                         ))}
                       </tbody>
@@ -439,7 +447,7 @@ const Reports = () => {
         </div>
 
         {/* Expense Summary */}
-        <div className="card">
+        <div className="card reports-card">
           <div className="card-header">
             <h3 className="card-title">
               <FaFileAlt style={{ marginRight: '0.5rem' }} />
@@ -457,7 +465,7 @@ const Reports = () => {
                   <tr>
                     <th>Category</th>
                     <th>Count</th>
-                    <th>Total Amount</th>
+                    <th>Total Amount (LKR)</th>
                     <th>Percentage</th>
                   </tr>
                 </thead>
@@ -466,7 +474,7 @@ const Reports = () => {
                     <tr key={item._id}>
                       <td><strong>{item._id}</strong></td>
                       <td>{item.count}</td>
-                      <td>₹{(Number(item.totalAmount) || 0).toLocaleString()}</td>
+                      <td>{formatLkr(item.totalAmount)}</td>
                       <td>{percentage(Number(item.totalAmount) || 0, totalExpenses)}%</td>
                     </tr>
                   ))}
@@ -475,7 +483,7 @@ const Reports = () => {
                   <tr style={{ fontWeight: 'bold', background: '#f8fafc' }}>
                     <td>Total</td>
                     <td>{totalExpenseCount}</td>
-                    <td>₹{totalExpenses.toLocaleString()}</td>
+                    <td>{formatLkr(totalExpenses)}</td>
                     <td>{percentage(totalExpenses, totalExpenses)}%</td>
                   </tr>
                 </tfoot>

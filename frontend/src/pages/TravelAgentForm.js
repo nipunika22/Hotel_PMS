@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import DatePicker from 'react-datepicker';
 import { travelAgentAPI } from '../services/api';
 import { toast } from 'react-toastify';
+import './TravelAgentForm.css';
 
 const TravelAgentForm = () => {
   const navigate = useNavigate();
@@ -103,16 +104,20 @@ const TravelAgentForm = () => {
   };
 
   return (
-    <div>
+    <div className="travel-agent-form-page">
       <div className="topbar">
-        <h1 className="topbar-title">{isEdit ? 'Edit Travel Agent' : 'Add New Travel Agent'}</h1>
+        <div>
+          <h1 className="topbar-title">{isEdit ? 'Edit Travel Agent' : 'Add New Travel Agent'}</h1>
+          <p className="travel-agent-form-subtitle">Manage partner details, contact information, and contract terms.</p>
+        </div>
       </div>
 
       <div className="content-wrapper">
-        <div className="card">
-          <form onSubmit={handleSubmit}>
-            <h3 style={{ marginBottom: '1.5rem' }}>Company Information</h3>
-            <div className="form-grid">
+        <div className="card travel-agent-form-card">
+          <form onSubmit={handleSubmit} className="travel-agent-form">
+            <section className="travel-agent-form-section">
+            <h3 className="travel-agent-section-title">Company Information</h3>
+            <div className="travel-agent-form-grid">
               <div className="form-group">
                 <label className="form-label required">Company Name</label>
                 <input
@@ -177,9 +182,11 @@ const TravelAgentForm = () => {
                 </select>
               </div>
             </div>
+            </section>
 
-            <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem' }}>Contact Information</h3>
-            <div className="form-grid">
+            <section className="travel-agent-form-section">
+            <h3 className="travel-agent-section-title">Contact Information</h3>
+            <div className="travel-agent-form-grid">
               <div className="form-group">
                 <label className="form-label required">Contact Person</label>
                 <input
@@ -216,9 +223,11 @@ const TravelAgentForm = () => {
                 />
               </div>
             </div>
+            </section>
 
-            <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem' }}>Address</h3>
-            <div className="form-grid">
+            <section className="travel-agent-form-section">
+            <h3 className="travel-agent-section-title">Address</h3>
+            <div className="travel-agent-form-grid">
               <div className="form-group full-width">
                 <label className="form-label">Street</label>
                 <input
@@ -274,9 +283,11 @@ const TravelAgentForm = () => {
                 />
               </div>
             </div>
+            </section>
 
-            <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem' }}>Financial Terms</h3>
-            <div className="form-grid">
+            <section className="travel-agent-form-section">
+            <h3 className="travel-agent-section-title">Financial Terms</h3>
+            <div className="travel-agent-form-grid">
               <div className="form-group">
                 <label className="form-label required">Commission Rate (%)</label>
                 <input
@@ -321,9 +332,11 @@ const TravelAgentForm = () => {
                 <div className="form-help">Maximum outstanding balance allowed</div>
               </div>
             </div>
+            </section>
 
-            <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem' }}>Contract Details</h3>
-            <div className="form-grid">
+            <section className="travel-agent-form-section">
+            <h3 className="travel-agent-section-title">Contract Details</h3>
+            <div className="travel-agent-form-grid">
               <div className="form-group">
                 <label className="form-label required">Contract Start Date</label>
                 <DatePicker
@@ -348,10 +361,11 @@ const TravelAgentForm = () => {
                 />
               </div>
             </div>
+            </section>
 
-            <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>
+            <div className="travel-agent-form-actions">
               <button type="submit" className="btn btn-primary" disabled={loading}>
-                {loading ? 'Saving...' : (isEdit ? 'Update Agent' : 'Create Agent')}
+                {loading ? 'Saving...' : (isEdit ? 'Save Changes' : 'Add Agent')}
               </button>
               <button type="button" onClick={() => navigate('/travel-agents')} className="btn btn-secondary">
                 Cancel

@@ -9,7 +9,10 @@ const {
   updateAgent,
   deleteAgent,
   updateBalance,
-  getAgentStats
+  getAgentStats,
+  getCommissions,
+  confirmCommissionRate,
+  createCommissionPayment
 } = require("../controllers/travelAgentController");
 const { protect, authorize } = require("../middleware/auth");
 const requireDepartmentPermission = require("../middleware/requireDepartmentPermission");
@@ -19,6 +22,9 @@ router.use(protect, requireDepartmentPermission("reservations"));
 router.get("/", protect, authorize("admin", "staff"), getAgents);
 router.get("/active", protect, authorize("admin", "staff"), getActiveAgents);
 router.get("/stats", protect, authorize("admin", "staff"), getAgentStats);
+router.get("/commissions", protect, authorize("admin", "staff"), getCommissions);
+router.post("/commissions/:id/confirm-rate", protect, authorize("admin"), confirmCommissionRate);
+router.post("/commission-payments", protect, authorize("admin"), createCommissionPayment);
 router.get("/:id", protect, authorize("admin", "staff"), getAgent);
 router.post("/", protect, authorize("admin", "staff"), addAgent);
 router.put("/:id", protect, authorize("admin", "staff"), updateAgent);

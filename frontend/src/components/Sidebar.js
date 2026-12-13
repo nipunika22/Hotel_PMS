@@ -133,7 +133,8 @@ const Sidebar = ({ isOpen, onClose }) => {
         {
           title: 'Administration',
           items: [
-            { path: '/travel-agents', icon: <FaPlane />, label: 'Travel Partners', allowed: ROUTE_ROLES.travelAgents }
+            { path: '/travel-agents', icon: <FaPlane />, label: 'Travel Partners', allowed: ROUTE_ROLES.travelAgents },
+            { path: '/travel-agents/commissions', icon: <FaChartPie />, label: 'Partner Commissions', allowed: ROUTE_ROLES.travelAgents }
           ]
         },
         {
@@ -145,6 +146,7 @@ const Sidebar = ({ isOpen, onClose }) => {
       ];
 
   const isActive = (path) => {
+    if (path === '/travel-agents') return location.pathname === path;
     if (path === '/admin-dashboard' && location.pathname === '/dashboard') return true;
     if (['/rooms', '/admin/restaurants', '/admin/events'].includes(path) && location.pathname.endsWith('/dashboard')) return false;
     return location.pathname === path || (path !== '/' && location.pathname.startsWith(path + '/'));

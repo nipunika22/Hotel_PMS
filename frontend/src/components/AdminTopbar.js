@@ -25,6 +25,7 @@ const ROUTE_TITLES = {
   '/expenses': { title: 'Guest Expenses & Ledger', category: 'Finance' },
   '/expenses/new': { title: 'Record Guest Expense', category: 'Finance' },
   '/travel-agents': { title: 'Travel Partner Directory', category: 'Management' },
+  '/travel-agents/commissions': { title: 'Partner Commissions & Performance', category: 'Management' },
   '/travel-agents/new': { title: 'Add Travel Agent', category: 'Management' },
   '/reports': { title: 'Operational Analytics & Reports', category: 'Management' },
   '/admin/notifications': { title: 'Notification Management & Campaigns', category: 'Management' },

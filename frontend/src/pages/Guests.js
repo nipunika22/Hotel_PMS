@@ -20,10 +20,16 @@ import {
 import { guestAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import { format } from 'date-fns';
-import PageHeader from '../components/ui/PageHeader';
 import StatusBadge from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
 import { TableSkeleton } from '../components/ui/LoadingSkeleton';
+import './Guests.css';
+
+const getGuestDisplayId = (guest) => (
+  guest.nationalIdNumber?.startsWith('GST-')
+    ? guest.nationalIdNumber
+    : `GST-${(guest._id || '').slice(-6).toUpperCase()}`
+);
 
 const Guests = () => {
   const navigate = useNavigate();
@@ -36,6 +42,7 @@ const Guests = () => {
   const [statusFilter, setStatusFilter] = useState('All'); // All, Active, Inactive, Suspended
   const [typeFilter, setTypeFilter] = useState('All');     // All, Regular, VIP, Corporate, Group
   const [accountFilter, setAccountFilter] = useState('All'); // All, Registered, WalkIn
+  const [reservationStatusFilter, setReservationStatusFilter] = useState('All');
   
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -110,13 +117,15 @@ const Guests = () => {
         const phone = (guest.phone || '').toLowerCase();
         const nationalId = (guest.nationalIdNumber || '').toLowerCase();
         const idStr = (guest._id || '').toLowerCase();
+        const displayId = getGuestDisplayId(guest).toLowerCase();
 
         const matches = 
           fullName.includes(term) ||
           email.includes(term) ||
           phone.includes(term) ||
           nationalId.includes(term) ||
-          idStr.includes(term);
+          idStr.includes(term) ||
+          displayId.includes(term);
 
         if (!matches) return false;
       }
@@ -139,9 +148,13 @@ const Guests = () => {
         if (guest.hasAccount || guest.user) return false;
       }
 
+      if (reservationStatusFilter !== 'All' && guest.latestBookingStatus !== reservationStatusFilter) {
+        return false;
+      }
+
       return true;
     });
-  }, [guests, searchTerm, statusFilter, typeFilter, accountFilter]);
+  }, [guests, searchTerm, statusFilter, typeFilter, accountFilter, reservationStatusFilter]);
 
   // Pagination calculations
   const totalItems = filteredGuests.length;
@@ -154,29 +167,93 @@ const Guests = () => {
   // Reset to page 1 on search or filter change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, typeFilter, accountFilter, pageSize]);
+  }, [searchTerm, statusFilter, typeFilter, accountFilter, reservationStatusFilter, pageSize]);
+
+  const hasActiveFilters = Boolean(
+    searchTerm || statusFilter !== 'All' || typeFilter !== 'All' ||
+    accountFilter !== 'All' || reservationStatusFilter !== 'All'
+  );
+  const clearFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('All');
+    setTypeFilter('All');
+    setAccountFilter('All');
+    setReservationStatusFilter('All');
+  };
+  const currentlyStayingCount = guests.filter((guest) => guest.latestBookingStatus === 'Checked-In').length;
+  const upcomingGuestsCount = guests.filter((guest) => (
+    guest.latestBookingStatus === 'Confirmed' &&
+    guest.latestBookingDate &&
+    new Date(guest.latestBookingDate) > new Date()
+  )).length;
+  const checkedOutGuestsCount = guests.filter((guest) => guest.latestBookingStatus === 'Checked-Out').length;
 
   return (
-    <div>
-      <div className="content-wrapper">
-        <PageHeader 
-          title="Guest Directory & CRM" 
-          subtitle="Manage verified customer accounts, hotel guest profiles, stay history and membership status."
-        >
-          <button onClick={() => navigate('/guests/new')} className="btn btn-primary">
-            <FaPlus /> Add New Guest
+    <main className="guests-page">
+      <div className="content-wrapper guests-content-wrapper">
+        <header className="guest-directory-header">
+          <div className="guest-directory-heading">
+            <span className="guest-directory-icon"><FaUser aria-hidden="true" /></span>
+            <div>
+              <span className="guest-directory-eyebrow">OPERATIONS / GUESTS</span>
+              <h1>Guests</h1>
+              <p>Manage and view all hotel guests in one place.</p>
+            </div>
+          </div>
+          <button type="button" onClick={() => navigate('/guests/new')} className="guest-add-button">
+            <FaPlus aria-hidden="true" /> Add New Guest
           </button>
-        </PageHeader>
+        </header>
+
+        <section className="guest-overview-grid" aria-label="Guest overview">
+          <article className="guest-overview-card guest-overview-card--total">
+            <span className="guest-overview-icon"><FaUser aria-hidden="true" /></span>
+            <div className="guest-overview-copy">
+              <span>Total guests</span>
+              <strong>{guests.length}</strong>
+            </div>
+          </article>
+          <article className="guest-overview-card guest-overview-card--staying">
+            <span className="guest-overview-icon"><FaUserCheck aria-hidden="true" /></span>
+            <div className="guest-overview-copy">
+              <span>Currently staying</span>
+              <strong>{currentlyStayingCount}</strong>
+            </div>
+          </article>
+          <article className="guest-overview-card guest-overview-card--upcoming">
+            <span className="guest-overview-icon"><FaCalendarAlt aria-hidden="true" /></span>
+            <div className="guest-overview-copy">
+              <span>Upcoming guests</span>
+              <strong>{upcomingGuestsCount}</strong>
+            </div>
+          </article>
+          <article className="guest-overview-card guest-overview-card--checkedout">
+            <span className="guest-overview-icon"><FaUserTimes aria-hidden="true" /></span>
+            <div className="guest-overview-copy">
+              <span>Checked out</span>
+              <strong>{checkedOutGuestsCount}</strong>
+            </div>
+          </article>
+        </section>
 
         {/* Search & Filter Bar */}
-        <div className="card" style={{ marginBottom: '1.25rem', padding: '1rem 1.25rem' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', flex: 1, minWidth: '320px' }}>
-              <div className="search-box" style={{ flex: 1, minWidth: '240px', maxWidth: '420px', margin: 0 }}>
+        <section className="card guest-filter-card" aria-label="Search and filter guests">
+          <div className="guest-filter-heading">
+            <div>
+              <h2>Guest directory</h2>
+              <p>Search profiles and narrow results by account or stay status.</p>
+            </div>
+            <span className="guest-result-count" aria-live="polite">
+              {filteredGuests.length} {filteredGuests.length === 1 ? 'guest' : 'guests'}
+            </span>
+          </div>
+          <div className="guest-filter-toolbar">
+            <div className="guest-filter-primary">
+              <div className="search-box guest-search-box">
                 <FaSearch />
                 <input
                   type="text"
-                  placeholder="Search by name, email, phone, ID number..."
+                  placeholder="Search name, email, phone or guest ID"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   aria-label="Search guests"
@@ -184,66 +261,94 @@ const Guests = () => {
               </div>
 
               {/* Status Filter */}
-              <select 
-                className="form-control" 
-                style={{ width: 'auto', minWidth: '130px' }}
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label="Filter by lifecycle status"
-              >
-                <option value="All">All Statuses</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-                <option value="Suspended">Suspended</option>
-              </select>
+              <label className="guest-filter-control">
+                <span>Guest status</span>
+                <select
+                  className="form-control"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  aria-label="Filter by lifecycle status"
+                >
+                  <option value="All">All Statuses</option>
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                  <option value="Suspended">Suspended</option>
+                </select>
+              </label>
 
               {/* Guest Type Filter */}
-              <select 
-                className="form-control" 
-                style={{ width: 'auto', minWidth: '130px' }}
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
-                aria-label="Filter by guest tier"
-              >
-                <option value="All">All Tiers</option>
-                <option value="Regular">Regular</option>
-                <option value="VIP">VIP</option>
-                <option value="Corporate">Corporate</option>
-                <option value="Group">Group</option>
-              </select>
+              <label className="guest-filter-control">
+                <span>Guest tier</span>
+                <select
+                  className="form-control"
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                  aria-label="Filter by guest tier"
+                >
+                  <option value="All">All Tiers</option>
+                  <option value="Regular">Regular</option>
+                  <option value="VIP">VIP</option>
+                  <option value="Corporate">Corporate</option>
+                  <option value="Group">Group</option>
+                </select>
+              </label>
 
               {/* Account Type Filter */}
-              <select 
-                className="form-control" 
-                style={{ width: 'auto', minWidth: '160px' }}
-                value={accountFilter}
-                onChange={(e) => setAccountFilter(e.target.value)}
-                aria-label="Filter by account type"
-              >
-                <option value="All">All Accounts</option>
-                <option value="Registered">Registered Portal Users</option>
-                <option value="WalkIn">Walk-in Guests</option>
-              </select>
+              <label className="guest-filter-control">
+                <span>Account type</span>
+                <select
+                  className="form-control"
+                  value={accountFilter}
+                  onChange={(e) => setAccountFilter(e.target.value)}
+                  aria-label="Filter by account type"
+                >
+                  <option value="All">All Accounts</option>
+                  <option value="Registered">Registered Portal Users</option>
+                  <option value="WalkIn">Walk-in Guests</option>
+                </select>
+              </label>
+
+              <label className="guest-filter-control">
+                <span>Reservation status</span>
+                <select
+                  className="form-control"
+                  value={reservationStatusFilter}
+                  onChange={(e) => setReservationStatusFilter(e.target.value)}
+                  aria-label="Filter by latest reservation status"
+                >
+                  <option value="All">All reservation statuses</option>
+                  <option value="Confirmed">Confirmed</option>
+                  <option value="Checked-In">Checked in</option>
+                  <option value="Checked-Out">Checked out</option>
+                  <option value="Cancelled">Cancelled</option>
+                  <option value="No-Show">No show</option>
+                </select>
+              </label>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>
-                Rows per page:
-              </span>
-              <select
-                className="form-control"
-                style={{ width: 'auto', padding: '0.25rem 0.5rem' }}
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-              >
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-              </select>
+            <div className="guest-filter-footer">
+              {hasActiveFilters && (
+                <button type="button" className="guest-clear-filters" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              )}
+              <label className="guest-page-size">
+                <span>Rows per page</span>
+                <select
+                  className="form-control"
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  aria-label="Rows per page"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+              </label>
             </div>
           </div>
-        </div>
+        </section>
 
         {/* Content Area */}
         {loading ? (
@@ -261,23 +366,15 @@ const Guests = () => {
             </button>
           </div>
         ) : filteredGuests.length === 0 ? (
-          <EmptyState 
+          <EmptyState
             icon={FaUser}
             title="No guests found"
-            message={searchTerm || statusFilter !== 'All' || typeFilter !== 'All' || accountFilter !== 'All' 
+            message={hasActiveFilters
               ? "No guests match your active search or filter criteria." 
               : "No guest accounts have been registered or created yet."}
             action={
-              (searchTerm || statusFilter !== 'All' || typeFilter !== 'All' || accountFilter !== 'All') ? (
-                <button 
-                  onClick={() => {
-                    setSearchTerm('');
-                    setStatusFilter('All');
-                    setTypeFilter('All');
-                    setAccountFilter('All');
-                  }} 
-                  className="btn btn-outline"
-                >
+              hasActiveFilters ? (
+                <button type="button" onClick={clearFilters} className="btn btn-outline">
                   Clear Filters
                 </button>
               ) : (
@@ -288,15 +385,21 @@ const Guests = () => {
             }
           />
         ) : (
-          <div className="card" style={{ marginBottom: 0 }}>
-            <div className="table-container">
-              <table className="table">
+          <div className="card guest-results-card">
+            <div className="guest-results-heading">
+              <div>
+                <h2>Guest profiles</h2>
+                <p>Guest identities, account access and recent stay activity.</p>
+              </div>
+            </div>
+            <div className="table-container guest-table-scroll">
+              <table className="table guest-directory-table">
                 <thead>
                   <tr>
                     <th>Guest ID</th>
                     <th>Full Name & Identity</th>
                     <th>Contact Info</th>
-                    <th>Account Status</th>
+                    <th>Guest status / account</th>
                     <th>Tier / Type</th>
                     <th>Reservations</th>
                     <th>Latest Booking</th>
@@ -305,36 +408,35 @@ const Guests = () => {
                 </thead>
                 <tbody>
                   {paginatedGuests.map((guest) => {
-                    const guestIdDisplay = guest.nationalIdNumber?.startsWith('GST-')
-                      ? guest.nationalIdNumber
-                      : `GST-${(guest._id || '').slice(-6).toUpperCase()}`;
-                    
+                    const guestIdDisplay = getGuestDisplayId(guest);
                     const isRegistered = guest.hasAccount || !!guest.user;
-                    const isActive = (guest.status || 'Active') === 'Active';
+                    const guestStatus = guest.status || 'Active';
+                    const isActive = guestStatus === 'Active';
+                    const guestStatusClass = guestStatus === 'Active'
+                      ? 'active'
+                      : guestStatus === 'Suspended' ? 'suspended' : 'inactive';
 
                     return (
-                      <tr key={guest._id} style={{ opacity: isActive ? 1 : 0.65 }}>
+                      <tr key={guest._id} className={`guest-table-row${isActive ? '' : ' guest-is-inactive'}`}>
                         {/* Guest ID */}
-                        <td>
-                          <span style={{ 
-                            fontFamily: 'monospace', 
-                            fontSize: '0.8125rem', 
-                            padding: '3px 6px', 
-                            background: 'var(--bg-secondary, #f1f5f9)', 
-                            borderRadius: '4px',
-                            fontWeight: 600,
-                            color: 'var(--text-primary)'
-                          }}>
+                        <td data-label="Guest ID">
+                          <span className="guest-id-chip">
                             {guestIdDisplay}
                           </span>
                         </td>
 
                         {/* Name & Identity */}
-                        <td>
-                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {guest.firstName} {guest.lastName}
+                        <td data-label="Guest">
+                          <div className="guest-identity-cell">
+                            <button
+                              type="button"
+                              className="guest-name-link"
+                              onClick={() => navigate(`/guests/${guest._id}`)}
+                            >
+                              {guest.firstName} {guest.lastName}
+                            </button>
                           </div>
-                          <div className="table-cell-sub" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '2px' }}>
+                          <div className="table-cell-sub guest-identity-meta">
                             <span>{guest.nationality || 'Resident'}</span>
                             {guest.company && (
                               <>
@@ -346,79 +448,73 @@ const Guests = () => {
                         </td>
 
                         {/* Contact */}
-                        <td>
-                          <div style={{ color: 'var(--text-primary)' }}>{guest.phone || 'No phone'}</div>
+                        <td data-label="Contact">
+                          <div className="guest-contact-phone">{guest.phone || 'No phone'}</div>
                           {guest.email && (
-                            <div className="table-cell-sub" style={{ fontSize: '0.8125rem' }}>
+                            <div className="table-cell-sub guest-contact-email">
                               {guest.email}
                             </div>
                           )}
                         </td>
 
                         {/* Account Status */}
-                        <td>
-                          {isRegistered ? (
-                            <span 
-                              className={`badge ${isActive ? 'badge-success' : 'badge-danger'}`}
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                            >
-                              {isActive ? <FaUserCheck /> : <FaUserTimes />}
-                              {isActive ? 'Portal User' : 'Deactivated'}
-                            </span>
-                          ) : (
-                            <span className="badge badge-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                              <FaUser style={{ fontSize: '0.75rem' }} /> Walk-in
-                            </span>
-                          )}
+                        <td data-label="Guest status / account">
+                          <span className={`guest-status-pill guest-status-pill--${guestStatusClass}`}>
+                            {isActive ? <FaUserCheck /> : <FaUserTimes />}
+                            {guestStatus}
+                          </span>
+                          <span className="guest-account-type">
+                            {isRegistered ? 'Registered portal account' : 'Walk-in profile'}
+                          </span>
                         </td>
 
                         {/* Tier */}
-                        <td>
-                          <StatusBadge status={guest.guestType || 'Regular'} />
+                        <td data-label="Guest tier">
+                          <StatusBadge status={guest.guestType || 'Regular'} className="guest-tier-badge" />
                           {guest.blacklisted && (
-                            <span className="badge badge-danger" style={{ marginLeft: '4px' }}>
+                            <span className="guest-status-pill guest-status-pill--blacklisted">
                               <FaShieldAlt style={{ marginRight: '2px' }} /> Blacklisted
                             </span>
                           )}
                         </td>
 
                         {/* Bookings / Stays */}
-                        <td>
-                          <div style={{ fontWeight: 600 }}>
+                        <td data-label="Reservations">
+                          <div className="guest-booking-count">
                             {guest.bookingCount || guest.totalStays || 0} booking(s)
                           </div>
-                          <div className="table-cell-sub" style={{ fontSize: '0.8125rem' }}>
+                          <div className="table-cell-sub guest-total-spent">
                             LKR {(guest.totalSpent || 0).toLocaleString()} total
                           </div>
                         </td>
 
                         {/* Latest Booking */}
-                        <td>
+                        <td data-label="Latest booking">
                           {guest.latestBookingDate ? (
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.875rem' }}>
-                                <FaCalendarAlt style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }} />
+                            <div className="guest-latest-booking">
+                              <div className="guest-latest-date">
+                                <FaCalendarAlt />
                                 {format(new Date(guest.latestBookingDate), 'MMM dd, yyyy')}
                               </div>
                               {guest.latestBookingStatus && (
-                                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                                  ({guest.latestBookingStatus})
+                                <span className={`guest-reservation-status guest-reservation-status--${guest.latestBookingStatus.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
+                                  {guest.latestBookingStatus}
                                 </span>
                               )}
                             </div>
                           ) : (
-                            <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
+                            <span className="guest-no-stays">
                               No stays recorded
                             </span>
                           )}
                         </td>
 
                         {/* Actions */}
-                        <td>
-                          <div className="table-actions" style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                        <td data-label="Actions">
+                          <div className="table-actions guest-row-actions">
                             <button
                               onClick={() => navigate(`/guests/${guest._id}`)}
-                              className="btn btn-icon btn-ghost btn-sm"
+                              className="guest-row-action guest-row-action--view"
                               title="View Complete Guest Dossier"
                               aria-label={`View dossier for ${guest.firstName}`}
                             >
@@ -426,7 +522,7 @@ const Guests = () => {
                             </button>
                             <button
                               onClick={() => navigate(`/guests/${guest._id}/edit`)}
-                              className="btn btn-icon btn-ghost btn-sm"
+                              className="guest-row-action"
                               title="Edit Guest Profile"
                               aria-label={`Edit ${guest.firstName}`}
                             >
@@ -435,19 +531,17 @@ const Guests = () => {
                             <button
                               onClick={() => handleToggleStatus(guest)}
                               disabled={togglingId === guest._id}
-                              className="btn btn-icon btn-ghost btn-sm"
+                              className="guest-row-action"
                               title={isActive ? "Deactivate Account" : "Activate Account"}
                               aria-label={isActive ? "Deactivate guest account" : "Activate guest account"}
-                              style={{ color: isActive ? 'var(--color-warning, #d97706)' : 'var(--color-success, #16a34a)' }}
                             >
                               {isActive ? <FaToggleOn size={16} /> : <FaToggleOff size={16} />}
                             </button>
                             <button
                               onClick={() => handleDelete(guest._id, `${guest.firstName} ${guest.lastName}`, guest.bookingCount || 0)}
-                              className="btn btn-icon btn-ghost btn-sm"
+                              className="guest-row-action guest-row-action--delete"
                               title="Delete Guest"
                               aria-label={`Delete ${guest.firstName}`}
-                              style={{ color: 'var(--color-danger)' }}
                             >
                               <FaTrash />
                             </button>
@@ -461,21 +555,13 @@ const Guests = () => {
             </div>
 
             {/* Pagination Footer */}
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '0.875rem 1.25rem',
-              borderTop: '1px solid var(--border-color, #e2e8f0)',
-              fontSize: '0.875rem',
-              color: 'var(--text-muted)'
-            }}>
-              <div>
+            <div className="guest-pagination">
+              <div className="guest-pagination-summary">
                 Showing <strong>{Math.min(totalItems, (currentPage - 1) * pageSize + 1)}</strong> to{' '}
                 <strong>{Math.min(totalItems, currentPage * pageSize)}</strong> of{' '}
                 <strong>{totalItems}</strong> guests
               </div>
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              <div className="guest-pagination-controls">
                 <button
                   className="btn btn-outline btn-sm"
                   disabled={currentPage <= 1}
@@ -484,7 +570,7 @@ const Guests = () => {
                 >
                   <FaChevronLeft /> Previous
                 </button>
-                <span style={{ margin: '0 0.5rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                <span className="guest-pagination-page">
                   Page {currentPage} of {totalPages}
                 </span>
                 <button
@@ -500,7 +586,7 @@ const Guests = () => {
           </div>
         )}
       </div>
-    </div>
+    </main>
   );
 };
 

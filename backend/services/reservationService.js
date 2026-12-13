@@ -11,6 +11,29 @@ const ALLOWED_TRANSITIONS = {
   "No-Show": []
 };
 
+const BOOKING_SOURCE_ALIASES = new Map([
+  ["direct", "direct"],
+  ["direct booking", "direct"],
+  ["website", "website"],
+  ["hotel website", "website"],
+  ["walk-in", "walk_in"],
+  ["walk in", "walk_in"],
+  ["walk_in", "walk_in"],
+  ["travel agent", "travel_agent"],
+  ["travel_agent", "travel_agent"],
+  ["other", "other"],
+  ["booking.com", "Booking.com"],
+  ["agoda", "Agoda"],
+  ["airbnb", "Airbnb"],
+  ["phone", "Phone"],
+  ["email", "Email"]
+]);
+
+function normalizeBookingSource(value) {
+  if (typeof value !== "string") return null;
+  return BOOKING_SOURCE_ALIASES.get(value.trim().toLowerCase()) || null;
+}
+
 function calculateCharges({ ratePerNight, nights, numberOfRooms = 1, taxAmount = 0, discountAmount = 0 }) {
   const rate = Number(ratePerNight);
   if (!Number.isFinite(rate) || rate < 0) {
@@ -97,6 +120,7 @@ function assertTransition(currentStatus, nextStatus) {
 
 module.exports = {
   ALLOWED_TRANSITIONS,
+  normalizeBookingSource,
   calculateCharges,
   generateReservationNumber,
   createReservation,

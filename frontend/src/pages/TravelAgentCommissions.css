@@ -1,0 +1,183 @@
+.travel-commission-page .content-wrapper {
+  max-width: 1440px;
+}
+
+.travel-commission-page .page-header {
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.travel-commission-notice,
+.travel-commission-review-notice {
+  margin-bottom: 1.1rem;
+  padding: .85rem 1rem;
+  border: 1px solid #dce5e2;
+  border-radius: 8px;
+  background: #f5f8f7;
+  color: #43564f;
+  font-size: .86rem;
+  line-height: 1.55;
+}
+
+.travel-commission-review-notice {
+  border-color: #ead9ac;
+  background: #fffaf0;
+  color: #70591e;
+}
+
+.travel-commission-summary .stat-card {
+  min-width: 0;
+}
+
+.travel-commission-summary .stat-card > div:last-child {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+}
+
+.travel-commission-stat-label {
+  color: var(--text-secondary);
+  font-size: .8rem;
+}
+
+.travel-commission-summary strong {
+  color: var(--text-primary);
+  font-size: clamp(1.05rem, 2vw, 1.35rem);
+  overflow-wrap: anywhere;
+}
+
+.travel-commission-filter-card,
+.travel-commission-table-card,
+.travel-commission-performance-card,
+.travel-commission-payment-form {
+  margin-bottom: 1.2rem;
+}
+
+.travel-commission-filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) repeat(3, minmax(145px, .8fr));
+  gap: .85rem;
+}
+
+.travel-commission-filters label,
+.travel-commission-payment-fields label {
+  display: grid;
+  gap: .4rem;
+  color: var(--text-secondary);
+  font-size: .8rem;
+  font-weight: 600;
+}
+
+.travel-commission-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 1.3rem .9rem;
+}
+
+.travel-commission-section-heading h2,
+.travel-commission-payment-form h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 1.08rem;
+}
+
+.travel-commission-section-heading p,
+.travel-commission-payment-form p {
+  margin: .35rem 0 0;
+  color: var(--text-secondary);
+  font-size: .8rem;
+  line-height: 1.5;
+}
+
+.travel-commission-selected-total {
+  color: var(--text-primary);
+  font-size: .86rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.travel-commission-table-card .table-container,
+.travel-commission-performance-card .table-container {
+  overflow-x: auto;
+}
+
+.travel-commission-table {
+  min-width: 980px;
+}
+
+.travel-commission-table th,
+.travel-commission-table td {
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.travel-commission-table td:first-of-type,
+.travel-commission-performance-card td:first-child {
+  white-space: normal;
+  min-width: 165px;
+}
+
+.travel-commission-subline {
+  display: block;
+  margin-top: .2rem;
+  color: var(--text-secondary);
+  font-size: .75rem;
+}
+
+.travel-commission-inline-action {
+  display: block;
+  margin-top: .3rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary, #356c5b);
+  cursor: pointer;
+  font-size: .73rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.travel-commission-credit {
+  color: #9a5e17;
+  font-weight: 700;
+}
+
+.travel-commission-payment-form {
+  padding: 1.2rem 1.3rem;
+}
+
+.travel-commission-payment-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(150px, 1fr));
+  align-items: end;
+  gap: .8rem;
+  margin-top: 1rem;
+}
+
+.travel-commission-payment-fields .btn {
+  min-height: 42px;
+}
+
+@media (max-width: 900px) {
+  .travel-commission-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .travel-commission-filters,
+  .travel-commission-payment-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .travel-commission-section-heading {
+    flex-direction: column;
+    padding-inline: 1rem;
+  }
+
+  .travel-commission-payment-form {
+    padding: 1rem;
+  }
+}

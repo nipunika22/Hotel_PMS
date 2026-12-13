@@ -2,22 +2,44 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
-  FaArrowLeft, 
-  FaEdit, 
-  FaMoneyBillWave, 
-  FaReceipt, 
-  FaCreditCard, 
-  FaTimes, 
-  FaCheckCircle, 
-  FaClock, 
-  FaUserShield,
-  FaFileInvoiceDollar
+  FaArrowLeft,
+  FaBed,
+  FaCalendarAlt,
+  FaCheckCircle,
+  FaClock,
+  FaCreditCard,
+  FaEdit,
+  FaEnvelope,
+  FaFileInvoiceDollar,
+  FaGlobe,
+  FaMoneyBillWave,
+  FaMoon,
+  FaPhone,
+  FaReceipt,
+  FaTimes,
+  FaUser,
+  FaUsers,
+  FaWallet
 } from 'react-icons/fa';
 import { reservationAPI, guestExpenseAPI, invoiceAPI, paymentAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'react-toastify';
 import { format } from 'date-fns';
+import { bookingSourceLabel } from '../utils/bookingSource';
 import '../components/PaymentModal.css';
+import './ReservationDetails.css';
+
+const getLocalDateTimeValue = (date = new Date()) => {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return localDate.toISOString().slice(0, 16);
+};
+
+const formatLkr = (amount) => {
+  const value = amount === null || amount === undefined || amount === '' ? 0 : Number(amount);
+  return Number.isFinite(value)
+    ? `LKR ${value.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : 'LKR —';
+};
 
 const ReservationDetails = () => {
   const { id } = useParams();
@@ -30,6 +52,7 @@ const ReservationDetails = () => {
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [paymentHistoryError, setPaymentHistoryError] = useState('');
 
   // Payment Recording Modal State
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -37,7 +60,7 @@ const ReservationDetails = () => {
   const [paymentForm, setPaymentForm] = useState({
     amount: '',
     paymentMethod: 'Cash',
-    paymentDate: new Date().toISOString().slice(0, 16),
+    paymentDate: getLocalDateTimeValue(),
     transactionReference: '',
     notes: ''
   });
@@ -68,7 +91,7 @@ const ReservationDetails = () => {
   const fetchInvoice = async () => {
     try {
       const response = await invoiceAPI.getInvoicesByReservation(id);
-      setInvoice(Array.isArray(response.data) ? response.data[0] || null : null);
+      setInvoice(Array.isArray(response?.data) ? response.data[0] || null : null);
     } catch (error) {
       console.warn('Failed to load reservation invoice:', error);
       setInvoice(null);
@@ -88,10 +111,12 @@ const ReservationDetails = () => {
   const fetchPayments = async () => {
     try {
       setPaymentsLoading(true);
+      setPaymentHistoryError('');
       const response = await reservationAPI.getPayments(id);
-      setPayments(response.data || []);
+      setPayments(Array.isArray(response?.data) ? response.data : []);
     } catch (error) {
       console.warn('Failed to load reservation payment ledger:', error);
+      setPaymentHistoryError(error.response?.data?.error || 'Payment history could not be loaded.');
       setPayments([]);
     } finally {
       setPaymentsLoading(false);
@@ -100,17 +125,23 @@ const ReservationDetails = () => {
 
   // Financial calculations
   const totalAmount = Number(invoice?.totalAmount ?? reservation?.totalAmount ?? 0);
-  const validPayments = Array.isArray(payments)
-    ? payments.filter((p) => p.paymentStatus === 'completed' || p.paymentStatus === 'partially_refunded')
-    : [];
-  const ledgerPaid = validPayments.reduce((sum, p) => sum + ((p.amount || 0) - (p.refundAmount || 0)), 0);
+  const paymentRecords = Array.isArray(payments) ? payments : [];
+  const validPayments = paymentRecords.filter((p) => (
+    p.paymentStatus === 'completed' || p.paymentStatus === 'partially_refunded'
+  ));
+  const ledgerPaid = validPayments.reduce((sum, p) => (
+    sum + Math.max(0, Number(p.amount || 0) - Number(p.refundAmount || 0))
+  ), 0);
   const totalPaid = invoice
     ? Number(invoice.totalPaid ?? invoice.advancePaid ?? 0)
     : ledgerPaid > 0 ? ledgerPaid : Number(reservation?.advancePayment || 0);
   const outstandingBalance = Math.max(0, totalAmount - totalPaid);
-  const isFullyPaid = outstandingBalance <= 0;
-  const invoiceHistoryOnly = (invoice?.payments || [])
-    .filter((invoicePayment) => !validPayments.some((payment) => {
+  const isFullyPaid = totalAmount > 0 && outstandingBalance <= 0;
+  const paidPercentage = totalAmount > 0
+    ? Math.min(100, Math.max(0, (totalPaid / totalAmount) * 100))
+    : 0;
+  const invoiceHistoryOnly = (Array.isArray(invoice?.payments) ? invoice.payments : [])
+    .filter((invoicePayment) => !paymentRecords.some((payment) => {
       const paymentReferences = [payment.paymentReference, payment.transactionId].filter(Boolean).map(String);
       if (invoicePayment.transactionId && paymentReferences.includes(String(invoicePayment.transactionId))) return true;
       return Number(payment.amount) === Number(invoicePayment.amount) &&
@@ -121,18 +152,26 @@ const ReservationDetails = () => {
     .map((payment, index) => ({
       ...payment,
       _id: payment._id || `invoice-history-${index}`,
-      paymentReference: payment.transactionId || 'INVOICE-HISTORY',
-      paymentStatus: 'completed',
+      paymentReference: payment.transactionId || '',
+      isInvoicePayment: true,
       auditLog: []
     }));
-  const paymentHistory = [...validPayments, ...invoiceHistoryOnly]
+  const paymentHistory = [...paymentRecords, ...invoiceHistoryOnly]
     .sort((left, right) => new Date(right.paymentDate || right.createdAt || 0) - new Date(left.paymentDate || left.createdAt || 0));
+  const recordedPaymentStatus = String(invoice?.paymentStatus || reservation?.paymentStatus || '').toLowerCase();
+  const paymentStatus = recordedPaymentStatus === 'refunded'
+    ? 'Refunded'
+    : isFullyPaid
+      ? 'Fully Paid'
+      : totalPaid > 0
+        ? 'Partially Paid'
+        : 'Unpaid';
 
   const handleOpenPaymentModal = () => {
     setPaymentForm({
       amount: outstandingBalance > 0 ? outstandingBalance : '',
       paymentMethod: reservation?.paymentMethod && reservation.paymentMethod !== 'Unspecified' ? reservation.paymentMethod : 'Cash',
-      paymentDate: new Date().toISOString().slice(0, 16),
+      paymentDate: getLocalDateTimeValue(),
       transactionReference: '',
       notes: ''
     });
@@ -144,13 +183,22 @@ const ReservationDetails = () => {
     e.preventDefault();
     const enteredAmount = Number(paymentForm.amount);
 
-    if (!enteredAmount || enteredAmount <= 0) {
+    if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) {
       toast.error('Payment amount must be greater than zero');
       return;
     }
 
     if (enteredAmount > outstandingBalance) {
-      toast.error(`Payment amount cannot exceed outstanding balance of LKR ${outstandingBalance.toLocaleString()}`);
+      toast.error(`Payment amount cannot exceed outstanding balance of ${formatLkr(outstandingBalance)}`);
+      return;
+    }
+    if (!paymentForm.paymentMethod) {
+      toast.error('Select a payment method');
+      return;
+    }
+    const parsedPaymentDate = new Date(paymentForm.paymentDate);
+    if (!paymentForm.paymentDate || !Number.isFinite(parsedPaymentDate.getTime())) {
+      toast.error('Enter a valid payment date and time');
       return;
     }
 
@@ -161,19 +209,19 @@ const ReservationDetails = () => {
         ...(invoice ? { invoiceId: invoice._id } : {}),
         amount: enteredAmount,
         paymentMethod: paymentForm.paymentMethod,
-        paymentDate: paymentForm.paymentDate ? new Date(paymentForm.paymentDate) : new Date(),
+        paymentDate: parsedPaymentDate,
         transactionReference: paymentForm.transactionReference.trim() || undefined,
         notes: paymentForm.notes.trim() || undefined,
         idempotencyKey: paymentKeyRef.current
       });
 
-      toast.success(`Payment of LKR ${enteredAmount.toLocaleString()} recorded successfully!`);
+      toast.success(`Payment of ${formatLkr(enteredAmount)} recorded successfully!`);
       setShowPaymentModal(false);
       paymentKeyRef.current = null;
       setPaymentForm({
         amount: '',
         paymentMethod: 'Cash',
-        paymentDate: new Date().toISOString().slice(0, 16),
+        paymentDate: getLocalDateTimeValue(),
         transactionReference: '',
         notes: ''
       });
@@ -250,28 +298,31 @@ const ReservationDetails = () => {
 
   const getStatusBadge = (status) => {
     const classes = {
-      'Confirmed': 'badge-info',
-      'Checked-In': 'badge-success',
-      'Checked-Out': 'badge-secondary',
-      'Cancelled': 'badge-danger',
-      'No-Show': 'badge-dark'
+      'Confirmed': 'rd-badge--blue',
+      'Checked-In': 'rd-badge--green',
+      'Checked-Out': 'rd-badge--neutral',
+      'Cancelled': 'rd-badge--red',
+      'No-Show': 'rd-badge--neutral'
     };
-    return <span className={`badge ${classes[status] || 'badge-secondary'}`}>{status}</span>;
+    return <span className={`rd-badge ${classes[status] || 'rd-badge--neutral'}`}>{status}</span>;
   };
 
   const getPaymentStatusBadge = (status) => {
     const classes = {
-      'Pending': 'badge-warning',
-      'Partial': 'badge-info',
-      'Paid': 'badge-success',
-      'Refunded': 'badge-danger'
+      'Pending': 'rd-badge--amber',
+      'Partial': 'rd-badge--amber',
+      'Unpaid': 'rd-badge--red',
+      'Partially Paid': 'rd-badge--amber',
+      'Fully Paid': 'rd-badge--green',
+      'Paid': 'rd-badge--green',
+      'Refunded': 'rd-badge--neutral'
     };
-    return <span className={`badge ${classes[status] || 'badge-warning'}`}>{status}</span>;
+    return <span className={`rd-badge ${classes[status] || 'rd-badge--amber'}`}>{status}</span>;
   };
 
   const getTotalExpenses = () => {
     if (!Array.isArray(expenses)) return 0;
-    return expenses.reduce((sum, exp) => sum + exp.totalAmount, 0);
+    return expenses.reduce((sum, exp) => sum + Number(exp.totalAmount || 0), 0);
   };
 
   if (loading) {
@@ -283,246 +334,281 @@ const ReservationDetails = () => {
   }
 
   return (
-    <div>
+    <div className="reservation-details-page">
       {/* Topbar */}
-      <div className="topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <button onClick={() => navigate('/reservations')} className="btn btn-outline">
-            <FaArrowLeft /> Back
+      <div className="rd-page-header">
+        <div className="rd-heading-group">
+          <button type="button" onClick={() => navigate('/reservations')} className="rd-back-button">
+            <FaArrowLeft /> <span>Reservations</span>
           </button>
-          <h1 className="topbar-title">Reservation Details</h1>
+          <div className="rd-heading-copy">
+            <span className="rd-eyebrow">STAYS / RESERVATIONS</span>
+            <h1>Reservation Details</h1>
+            <div className="rd-header-meta">
+              <span className="rd-reservation-reference">#{reservation.reservationNumber || reservation._id}</span>
+              {getStatusBadge(reservation.status)}
+              {getPaymentStatusBadge(paymentStatus)}
+            </div>
+          </div>
         </div>
-        <div className="topbar-actions">
-          {/* Quick Record Payment in Topbar for staff */}
-          {isAuthorizedStaff && reservation.status !== 'Cancelled' && !isFullyPaid && invoice?.paymentStatus !== 'Refunded' && (
-            <button onClick={handleOpenPaymentModal} className="btn btn-success" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <FaMoneyBillWave /> Record Balance Payment
+        <div className="rd-header-actions">
+          {isAuthorizedStaff && reservation.status !== 'Cancelled' && outstandingBalance > 0 && paymentStatus !== 'Refunded' && (
+            <button onClick={handleOpenPaymentModal} className="rd-primary-action">
+              <FaMoneyBillWave /> Record Payment
             </button>
           )}
 
           {reservation.status === 'Confirmed' && (
-            <button onClick={handleCheckIn} className="btn btn-primary">
+            <button onClick={handleCheckIn} className="btn btn-primary rd-action-button">
               Check In
             </button>
           )}
           {reservation.status === 'Checked-In' && (
             <>
-              <button onClick={() => navigate('/expenses/new')} className="btn btn-primary">
+              <button onClick={() => navigate('/expenses/new')} className="btn btn-primary rd-action-button">
                 <FaReceipt /> Add Expense
               </button>
-              <button onClick={handleCheckOut} className="btn btn-warning">
+              <button onClick={handleCheckOut} className="btn btn-warning rd-action-button">
                 Check Out
               </button>
             </>
           )}
           {reservation.status !== 'Checked-Out' && reservation.status !== 'Cancelled' && (
             <>
-              <button onClick={() => navigate(`/reservations/${id}/edit`)} className="btn btn-outline">
+              <button onClick={() => navigate(`/reservations/${id}/edit`)} className="btn btn-outline rd-action-button">
                 <FaEdit /> Edit
               </button>
-              <button onClick={handleCancel} className="btn btn-danger">
+              <button onClick={handleCancel} className="btn btn-danger rd-action-button">
                 Cancel
               </button>
             </>
+          )}
+          {invoice && (
+            <button type="button" onClick={() => navigate(`/invoices/${invoice._id}`)} className="rd-action-button rd-invoice-action">
+              <FaFileInvoiceDollar /> Invoice
+            </button>
           )}
         </div>
       </div>
 
       <div className="content-wrapper">
         {/* 1. Primary Reservation Summary */}
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+        <div className="card rd-card rd-overview-card">
+          <div className="rd-section-heading">
             <div>
-              <h2 style={{ fontSize: '1.75rem', marginBottom: '0.5rem', color: 'var(--c-forest-deep, #162E24)' }}>
-                {reservation.reservationNumber}
-              </h2>
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                {getStatusBadge(reservation.status)}
-                {getPaymentStatusBadge(invoice?.paymentStatus || reservation.paymentStatus)}
-                <span className="badge badge-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                  <FaCreditCard /> {reservation.paymentMethod || 'Unspecified'}
-                </span>
-                <span className="badge badge-outline">
-                  {reservation.bookingSource || 'Direct'}
-                </span>
+              <span className="rd-eyebrow">GUEST & STAY</span>
+              <h2>Reservation overview</h2>
+            </div>
+            <span className="rd-created-date">
+              <FaClock />
+              Created {reservation.createdAt ? format(new Date(reservation.createdAt), 'MMM dd, yyyy') : 'Date not recorded'}
+            </span>
+          </div>
+          <div className="form-grid rd-info-grid">
+            <h4><FaGlobe /> Booking & attribution</h4>
+            <div>
+              <label className="form-label"><FaGlobe /> Booking Source</label>
+              <div style={{ padding: '0.625rem 0', color: '#1e293b', fontWeight: '600' }}>
+                {bookingSourceLabel(reservation.bookingSource || 'direct')}
               </div>
             </div>
-            {isAuthorizedStaff && (
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '0.875rem', color: '#64748b' }}>Outstanding Balance</div>
-                <div style={{ fontSize: '1.5rem', fontWeight: '700', color: outstandingBalance > 0 ? '#b45309' : '#10b981' }}>
-                  LKR {outstandingBalance.toLocaleString()}
+            {reservation.travelAgent && (
+              <>
+                <div>
+                  <label className="form-label"><FaUser /> Travel Agent</label>
+                  <div style={{ padding: '0.625rem 0', color: '#1e293b', fontWeight: '600' }}>
+                    {reservation.travelAgent.companyName || reservation.travelAgent.agentName || 'Registered travel agent'}
+                  </div>
                 </div>
-              </div>
+                <div>
+                  <label className="form-label">Agent Code</label>
+                  <div style={{ padding: '0.625rem 0', color: '#1e293b' }}>
+                    {reservation.travelAgent.agentCode || 'Not recorded'}
+                  </div>
+                </div>
+                <div>
+                  <label className="form-label">Commission Rate Snapshot</label>
+                  <div style={{ padding: '0.625rem 0', color: '#1e293b' }}>
+                    {reservation.commissionRateSnapshot !== null && reservation.commissionRateSnapshot !== undefined
+                      ? `${Number(reservation.commissionRateSnapshot).toFixed(2)}%`
+                      : 'Not recorded'}
+                  </div>
+                </div>
+              </>
             )}
-          </div>
-
-          <div className="form-grid">
             <div>
-              <label className="form-label">Guest Name</label>
+              <label className="form-label"><FaClock /> Created By</label>
+              <div style={{ padding: '0.625rem 0', color: '#1e293b' }}>
+                {reservation.createdBy?.name || reservation.createdBy?.email || 'Not recorded'}
+              </div>
+            </div>
+            <h4><FaUser /> Guest information</h4>
+            <div>
+              <label className="form-label"><FaUser /> Guest Name</label>
               <div style={{ padding: '0.625rem 0', color: '#1e293b', fontWeight: '600' }}>
                 {reservation.guest?.firstName} {reservation.guest?.lastName}
               </div>
             </div>
             <div>
-              <label className="form-label">Phone</label>
+              <label className="form-label"><FaPhone /> Phone</label>
               <div style={{ padding: '0.625rem 0', color: '#1e293b' }}>
                 {reservation.guest?.phone || 'Not provided'}
               </div>
             </div>
             <div>
-              <label className="form-label">Email</label>
+              <label className="form-label"><FaEnvelope /> Email</label>
               <div style={{ padding: '0.625rem 0', color: '#1e293b' }}>
                 {reservation.guest?.email || 'Not provided'}
               </div>
             </div>
+            <h4><FaBed /> Room & stay</h4>
             <div>
-              <label className="form-label">Room</label>
+              <label className="form-label"><FaBed /> Room</label>
               <div style={{ padding: '0.625rem 0', color: '#1e293b', fontWeight: '600' }}>
                 {reservation.room?.roomNumber ? `Room ${reservation.room.roomNumber} (${reservation.roomType})` : reservation.roomType}
               </div>
             </div>
             <div>
-              <label className="form-label">Check-In Date</label>
+              <label className="form-label"><FaCalendarAlt /> Check-In Date</label>
               <div style={{ padding: '0.625rem 0', color: '#1e293b' }}>
                 {format(new Date(reservation.checkInDate), 'MMM dd, yyyy')}
               </div>
             </div>
             <div>
-              <label className="form-label">Check-Out Date</label>
+              <label className="form-label"><FaCalendarAlt /> Check-Out Date</label>
               <div style={{ padding: '0.625rem 0', color: '#1e293b' }}>
                 {format(new Date(reservation.checkOutDate), 'MMM dd, yyyy')}
               </div>
             </div>
             <div>
-              <label className="form-label">Nights & Guests</label>
+              <label className="form-label"><FaMoon /> Stay & guest count <FaUsers /></label>
               <div style={{ padding: '0.625rem 0', color: '#1e293b' }}>
-                {reservation.numberOfNights} Nights · {reservation.numberOfAdults} Adults, {reservation.numberOfChildren} Children
-              </div>
-            </div>
-            <div>
-              <label className="form-label">Selected Payment Method</label>
-              <div style={{ padding: '0.625rem 0', color: '#1e293b', fontWeight: '600' }}>
-                {reservation.paymentMethod || 'Unspecified'}
+                {reservation.numberOfNights} nights · {reservation.numberOfAdults} adult{Number(reservation.numberOfAdults) === 1 ? '' : 's'} · {reservation.numberOfChildren} child{Number(reservation.numberOfChildren) === 1 ? '' : 'ren'}
               </div>
             </div>
           </div>
         </div>
 
-        {/* 2. Unified Payment Management Section */}
-        <div className="card" style={{ borderLeft: '4px solid #162E24' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+        {/* 2. Payment Information */}
+        <div className="card rd-card rd-payment-card">
+          <div className="rd-section-heading rd-payment-heading">
             <div>
-              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--c-forest-deep, #162E24)' }}>
-                <FaMoneyBillWave /> Payment Management & Folio Settlement
-              </h3>
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.875rem', color: '#64748b' }}>
-                Authoritative record of all collections, advances, and remaining balances for this stay.
-              </p>
+              <span className="rd-eyebrow">FINANCIAL SUMMARY</span>
+              <h2><FaWallet /> Payment overview</h2>
+              <p>Reservation collections and remaining balance</p>
             </div>
-            {isAuthorizedStaff && reservation.status !== 'Cancelled' && invoice?.paymentStatus !== 'Refunded' && (
+            {isAuthorizedStaff && reservation.status !== 'Cancelled' && paymentStatus !== 'Refunded' && (
               <button
                 type="button"
                 onClick={handleOpenPaymentModal}
-                disabled={isFullyPaid}
-                className={`btn ${isFullyPaid ? 'btn-secondary' : 'btn-success'}`}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                disabled={isFullyPaid || outstandingBalance <= 0}
+                className={`rd-primary-action ${isFullyPaid ? 'rd-action-settled' : ''}`}
               >
-                <FaMoneyBillWave /> {isFullyPaid ? 'Fully Paid' : 'Record Balance Payment'}
+                <FaMoneyBillWave /> {isFullyPaid ? 'Fully Paid' : 'Record Payment'}
               </button>
             )}
           </div>
 
           {/* Balance Breakdown Grid */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-            gap: '1rem',
-            padding: '1.25rem',
-            background: '#f8fafc',
-            borderRadius: '0.75rem',
-            border: '1px solid #e2e8f0',
-            marginBottom: '1.5rem'
-          }}>
-            <div>
-              <div style={{ fontSize: '0.8rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total Amount</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: '700', color: '#1e293b', marginTop: '0.25rem' }}>
-                LKR {totalAmount.toLocaleString()}
+          <div className="rd-payment-metrics">
+            <div className="rd-metric rd-metric--total">
+              <span className="rd-metric-label"><FaReceipt /> Total reservation</span>
+              <div className="rd-metric-value">
+                {formatLkr(totalAmount)}
               </div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Room charges, taxes & fees</div>
+              <span className="rd-metric-note">Full amount payable</span>
             </div>
 
-            <div>
-              <div style={{ fontSize: '0.8rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total Paid</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: '700', color: '#10b981', marginTop: '0.25rem' }}>
-                LKR {totalPaid.toLocaleString()}
+            <div className="rd-metric rd-metric--paid">
+              <span className="rd-metric-label"><FaCheckCircle /> Total paid</span>
+              <div className="rd-metric-value">
+                {formatLkr(totalPaid)}
               </div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Verified completed transactions</div>
+              <span className="rd-metric-note">Successfully recorded</span>
             </div>
 
-            <div>
-              <div style={{ fontSize: '0.8rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Outstanding Balance</div>
-              <div style={{
-                fontSize: '1.35rem',
-                fontWeight: '700',
-                color: outstandingBalance > 0 ? '#b45309' : '#10b981',
-                marginTop: '0.25rem'
-              }}>
-                LKR {outstandingBalance.toLocaleString()}
+            <div className={`rd-metric ${outstandingBalance > 0 ? 'rd-metric--balance' : 'rd-metric--paid'}`}>
+              <span className="rd-metric-label"><FaWallet /> Outstanding balance</span>
+              <div className="rd-metric-value">
+                {formatLkr(outstandingBalance)}
               </div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+              <span className="rd-metric-note">
                 {outstandingBalance === 0 ? 'Fully settled' : 'Payment required before checkout'}
-              </div>
+              </span>
             </div>
 
-            <div>
-              <div style={{ fontSize: '0.8rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Payment Status</div>
-              <div style={{ marginTop: '0.35rem' }}>
-                {getPaymentStatusBadge(invoice?.paymentStatus || reservation.paymentStatus)}
+            <div className={`rd-metric rd-metric--status ${paymentStatus === 'Fully Paid' ? 'rd-metric--paid' : paymentStatus === 'Partially Paid' ? 'rd-metric--balance' : paymentStatus === 'Unpaid' ? 'rd-metric--unpaid' : ''}`}>
+              <span className="rd-metric-label"><FaCreditCard /> Payment status</span>
+              <div className="rd-metric-status">
+                {getPaymentStatusBadge(paymentStatus)}
               </div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.35rem' }}>
+              <span className="rd-metric-note">
                 Method: <strong>{reservation.paymentMethod || 'Unspecified'}</strong>
-              </div>
+              </span>
             </div>
           </div>
 
-          {/* Payment History Sub-ledger */}
-          <h4 style={{ fontSize: '1rem', fontWeight: '600', marginBottom: '0.75rem', color: '#334155' }}>
-            Payment Transaction History
-          </h4>
+          <div className="rd-payment-progress" aria-label={`${paidPercentage.toFixed(0)}% of reservation paid`}>
+            <div className="rd-progress-copy">
+              <span>Payment progress</span>
+              <strong>{paidPercentage.toFixed(0)}% paid</strong>
+            </div>
+            <div className="rd-progress-track" role="progressbar" aria-valuenow={paidPercentage} aria-valuemin="0" aria-valuemax="100">
+              <span style={{ width: `${paidPercentage}%` }} />
+            </div>
+            <div className="rd-progress-foot">
+              <span>Paid {formatLkr(totalPaid)}</span>
+              <strong>{formatLkr(outstandingBalance)} remaining</strong>
+            </div>
+          </div>
+        </div>
 
-          {paymentsLoading ? (
-            <div style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b' }}>
+        {/* 3. Payment History */}
+        <div className="card rd-card rd-history-card">
+          <div className="rd-section-heading">
+            <div>
+              <span className="rd-eyebrow">TRANSACTION LEDGER</span>
+              <h2>Payment history</h2>
+              <p>Recorded transactions, newest first</p>
+            </div>
+            {!paymentsLoading && !paymentHistoryError && (
+              <span className="rd-history-count">{paymentHistory.length} {paymentHistory.length === 1 ? 'transaction' : 'transactions'}</span>
+            )}
+          </div>
+
+          {paymentHistoryError ? (
+            <div role="alert" className="rd-history-error">
+              <span>{paymentHistoryError}</span>
+              <button type="button" className="btn btn-outline btn-sm" onClick={fetchPayments} disabled={paymentsLoading}>
+                Retry
+              </button>
+            </div>
+          ) : paymentsLoading ? (
+            <div className="rd-history-loading">
               <div className="spinner" style={{ width: '24px', height: '24px', margin: '0 auto 0.5rem' }}></div>
               Loading payment history...
             </div>
           ) : paymentHistory.length === 0 ? (
-            <div style={{
-              padding: '1.5rem',
-              textAlign: 'center',
-              background: '#ffffff',
-              borderRadius: '0.5rem',
-              border: '1px dashed #cbd5e1',
-              color: '#64748b'
-            }}>
-              <p style={{ margin: 0, fontWeight: '500' }}>No formal payment transactions recorded yet.</p>
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
+            <div className="rd-empty-history">
+              <span className="rd-empty-icon"><FaReceipt /></span>
+              <p>No payment transactions yet</p>
+              <span>
                 {reservation.advancePayment > 0 
-                  ? `An initial advance of LKR ${reservation.advancePayment.toLocaleString()} is recorded on the booking.`
+                  ? `An initial advance of ${formatLkr(reservation.advancePayment)} is recorded on the booking.`
                   : 'Click "Record Payment" to log front-desk cash, card, or transfer settlements.'}
-              </p>
+              </span>
             </div>
           ) : (
-            <div className="table-container">
-              <table className="table">
+            <div className="table-container rd-table-scroll">
+              <table className="table rd-payment-table">
                 <thead>
                   <tr>
-                    <th>Reference</th>
                     <th>Date & Time</th>
+                    <th>Payment Reference</th>
                     <th>Method</th>
                     <th>Amount</th>
                     <th>Status</th>
-                    <th>Received By</th>
+                    <th>Recorded By</th>
                     <th>Notes</th>
                   </tr>
                 </thead>
@@ -532,39 +618,34 @@ const ReservationDetails = () => {
                     return (
                       <tr key={p._id}>
                         <td>
-                          <strong>{p.paymentReference || p.transactionId || 'MANUAL'}</strong>
-                        </td>
-                        <td>
                           {p.paymentDate ? format(new Date(p.paymentDate), 'MMM dd, yyyy HH:mm') : format(new Date(p.createdAt), 'MMM dd, yyyy')}
                         </td>
                         <td>
-                          <span className="badge badge-secondary">{p.paymentMethod || 'Cash'}</span>
+                          <strong>{p.paymentReference || p.transactionId || 'Not recorded'}</strong>
+                        </td>
+                        <td>
+                          <span className="rd-method-label"><FaCreditCard /> {p.paymentMethod || 'Not recorded'}</span>
                         </td>
                         <td>
                           <strong style={{ color: '#10b981' }}>
-                            LKR {Number(p.amount || 0).toLocaleString()}
+                            {formatLkr(p.amount)}
                           </strong>
-                          {p.refundAmount > 0 && (
+                          {Number(p.refundAmount || 0) > 0 && (
                             <div style={{ fontSize: '0.75rem', color: '#ef4444' }}>
-                              Refunded: -LKR {p.refundAmount.toLocaleString()}
+                              Refunded: -{formatLkr(p.refundAmount)}
                             </div>
                           )}
                         </td>
                         <td>
-                          <span className={`badge ${p.paymentStatus === 'completed' ? 'badge-success' : p.paymentStatus === 'refunded' ? 'badge-danger' : 'badge-warning'}`}>
-                            {p.paymentStatus}
+                          <span className={`rd-badge ${p.paymentStatus === 'completed' ? 'rd-badge--green' : p.paymentStatus === 'refunded' ? 'rd-badge--red' : p.paymentStatus === 'partially_refunded' ? 'rd-badge--amber' : 'rd-badge--neutral'}`}>
+                            {p.paymentStatus || 'Status not recorded'}
                           </span>
                         </td>
                         <td>
-                          <div style={{ fontSize: '0.85rem' }}>
-                            {staffUser?.name || user?.name || 'Staff Member'}
-                          </div>
-                          <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                            {staffUser?.role || 'Staff'}
-                          </div>
+                          {staffUser?.name || staffUser?.email || 'Not recorded'}
                         </td>
                         <td style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                          {p.notes || p.transactionId || 'Front desk collection'}
+                          {p.notes || 'Not recorded'}
                         </td>
                       </tr>
                     );
@@ -575,50 +656,43 @@ const ReservationDetails = () => {
           )}
         </div>
 
-        {/* 3. Pricing Details Card */}
-        <div className="card">
-          <h3 style={{ marginBottom: '1.5rem' }}>Pricing Details</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        {/* 4. Booking & Pricing Information */}
+        <div className="card rd-card rd-pricing-card">
+          <div className="rd-section-heading">
+            <div>
+              <span className="rd-eyebrow">CHARGES & ADJUSTMENTS</span>
+              <h2>Booking price breakdown</h2>
+            </div>
+          </div>
+          <div className="rd-price-lines">
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Rate per Night:</span>
-              <strong>LKR {Number(reservation.ratePerNight || 0).toLocaleString()}</strong>
+              <span>Rate per night <small>× {reservation.numberOfNights || 0} nights</small></span>
+              <strong>{formatLkr(reservation.ratePerNight)}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Number of Nights:</span>
-              <strong>{reservation.numberOfNights}</strong>
+              <span>Accommodation charges</span>
+              <strong>{formatLkr(reservation.roomCharges)}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Room Charges:</span>
-              <strong>LKR {Number(reservation.roomCharges || 0).toLocaleString()}</strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Tax Amount:</span>
-              <strong>LKR {Number(reservation.taxAmount || 0).toLocaleString()}</strong>
+              <span>Taxes & charges</span>
+              <strong>{formatLkr(reservation.taxAmount)}</strong>
             </div>
             {reservation.discountAmount > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#10b981' }}>
                 <span>Discount {reservation.discountReason && `(${reservation.discountReason})`}:</span>
-                <strong>- LKR {Number(reservation.discountAmount).toLocaleString()}</strong>
+                <strong>- {formatLkr(reservation.discountAmount)}</strong>
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '2px solid #e2e8f0', fontSize: '1.125rem' }}>
-              <span><strong>Total Reservation Amount:</strong></span>
-              <strong style={{ color: '#2563eb' }}>LKR {totalAmount.toLocaleString()}</strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Total Paid:</span>
-              <strong style={{ color: '#10b981' }}>LKR {totalPaid.toLocaleString()}</strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: outstandingBalance > 0 ? '#b45309' : '#10b981' }}>
-              <span><strong>Outstanding Balance:</strong></span>
-              <strong>LKR {outstandingBalance.toLocaleString()}</strong>
+            <div className="rd-price-total">
+              <span><strong>Reservation total</strong></span>
+              <strong>{formatLkr(totalAmount)}</strong>
             </div>
           </div>
         </div>
 
         {/* 4. Additional Expenses Card */}
         {reservation.status === 'Checked-In' && (
-          <div className="card">
+          <div className="card rd-card rd-extra-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
               <h3>Additional Expenses</h3>
               <button onClick={() => navigate('/expenses/new')} className="btn btn-sm btn-primary">
@@ -631,7 +705,7 @@ const ReservationDetails = () => {
                 No expenses added yet
               </div>
             ) : (
-              <div className="table-container">
+              <div className="table-container rd-expense-table-wrap">
                 <table className="table">
                   <thead>
                     <tr>
@@ -649,7 +723,7 @@ const ReservationDetails = () => {
                         <td>{format(new Date(expense.expenseDate), 'MMM dd, yyyy')}</td>
                         <td>{expense.category}</td>
                         <td>{expense.description}</td>
-                        <td><strong>LKR {Number(expense.totalAmount || 0).toLocaleString()}</strong></td>
+                        <td><strong>{formatLkr(expense.totalAmount)}</strong></td>
                         <td>
                           {expense.paymentStatus === 'Paid' && <span className="badge badge-success">Paid</span>}
                           {expense.paymentStatus === 'Pending' && <span className="badge badge-warning">Pending</span>}
@@ -686,7 +760,7 @@ const ReservationDetails = () => {
                   <tfoot>
                     <tr style={{ fontWeight: 'bold', background: '#f8fafc' }}>
                       <td colSpan="3" style={{ textAlign: 'right' }}>Total Expenses:</td>
-                      <td>LKR {getTotalExpenses().toLocaleString()}</td>
+                      <td>{formatLkr(getTotalExpenses())}</td>
                       <td colSpan="2"></td>
                     </tr>
                   </tfoot>
@@ -698,7 +772,7 @@ const ReservationDetails = () => {
 
         {/* 5. Special Requests */}
         {reservation.specialRequests && (
-          <div className="card">
+          <div className="card rd-card rd-special-card">
             <h3 style={{ marginBottom: '1rem' }}>Special Requests</h3>
             <div style={{ padding: '0.625rem 0', color: '#1e293b', whiteSpace: 'pre-wrap' }}>
               {reservation.specialRequests}
@@ -711,17 +785,17 @@ const ReservationDetails = () => {
       {/* RECORD PAYMENT MODAL                                              */}
       {/* ------------------------------------------------------------------ */}
       {showPaymentModal && (
-        <div className="serendib-pay-backdrop" onClick={(e) => {
+        <div className="serendib-pay-backdrop rd-modal-backdrop" onClick={(e) => {
           if (e.target === e.currentTarget && !submittingPayment) setShowPaymentModal(false);
         }}>
-          <div className="serendib-pay-modal" style={{ maxWidth: '540px' }}>
+          <div className="serendib-pay-modal rd-payment-modal" role="dialog" aria-modal="true" aria-labelledby="rd-payment-modal-title">
             <div className="serendib-pay-header">
               <div className="serendib-pay-header-left">
                 <div className="serendib-pay-badge-icon">
                   <FaMoneyBillWave />
                 </div>
                 <div>
-                  <h3 className="serendib-pay-title">Record Balance Payment</h3>
+                  <h3 className="serendib-pay-title" id="rd-payment-modal-title">Record Payment</h3>
                   <p className="serendib-pay-subtitle">
                     Reservation #{reservation.reservationNumber} · {reservation.guest?.firstName} {reservation.guest?.lastName}
                   </p>
@@ -738,24 +812,26 @@ const ReservationDetails = () => {
               </button>
             </div>
 
-            <form onSubmit={handleRecordPayment} style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              {/* Outstanding balance banner */}
-              <div style={{
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                borderRadius: '0.5rem',
-                padding: '0.85rem 1rem',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center'
-              }}>
+            <form onSubmit={handleRecordPayment} className="rd-payment-form">
+              <div className="rd-form-section-heading">
+                <span>Reservation payment context</span>
+                <small>Confirm the booking and balance before recording.</small>
+              </div>
+              <div className="payment-context-grid">
+                <div><span>Reservation ID</span><strong>{reservation._id}</strong></div>
+                <div><span>Guest Name</span><strong>{`${reservation.guest?.firstName || ''} ${reservation.guest?.lastName || ''}`.trim() || 'Not recorded'}</strong></div>
+                <div><span>Total Reservation Amount</span><strong>{formatLkr(totalAmount)}</strong></div>
+                <div><span>Previously Paid</span><strong>{formatLkr(totalPaid)}</strong></div>
+                <div className="payment-context-balance"><span>Remaining Balance</span><strong>{formatLkr(outstandingBalance)}</strong></div>
+              </div>
+
+              <div className="rd-form-section-heading">
+                <span>New payment details</span>
+                <small>Fields marked with <strong>*</strong> are required.</small>
+              </div>
+              <div className="payment-quick-actions">
+                <span>Quick select amount</span>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase' }}>Current Outstanding</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#b45309' }}>
-                    LKR {outstandingBalance.toLocaleString()}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <button
                     type="button"
                     className="btn btn-outline btn-sm"
@@ -767,7 +843,7 @@ const ReservationDetails = () => {
                   <button
                     type="button"
                     className="btn btn-outline btn-sm"
-                    onClick={() => setPaymentForm({ ...paymentForm, amount: Math.round(outstandingBalance / 2) })}
+                    onClick={() => setPaymentForm({ ...paymentForm, amount: Number((outstandingBalance / 2).toFixed(2)) })}
                     disabled={submittingPayment || outstandingBalance <= 0}
                   >
                     50%
@@ -777,31 +853,36 @@ const ReservationDetails = () => {
 
               {/* Amount Input */}
               <div className="form-group">
-                <label className="form-label required" style={{ fontWeight: '600', marginBottom: '0.35rem' }}>
-                  Payment Amount (LKR)
+                <label className="form-label required">
+                  Payment amount (LKR) *
                 </label>
                 <input
                   type="number"
                   className="form-control"
                   placeholder="0.00"
-                  min="1"
+                  min="0.01"
                   max={outstandingBalance}
                   step="0.01"
                   value={paymentForm.amount}
                   onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
                   required
                   disabled={submittingPayment}
-                  style={{ fontSize: '1.15rem', fontWeight: '600' }}
+                  aria-describedby="rd-amount-help"
                 />
-                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>
-                  Maximum payable amount is LKR {outstandingBalance.toLocaleString()}
+                <div id="rd-amount-help" className="rd-field-help">
+                  Maximum payable amount is {formatLkr(outstandingBalance)}
                 </div>
+                {Number(paymentForm.amount) > outstandingBalance && (
+                  <div className="rd-field-error" role="alert">
+                    Amount cannot exceed the remaining balance of {formatLkr(outstandingBalance)}.
+                  </div>
+                )}
               </div>
 
               {/* Payment Method */}
               <div className="form-group">
-                <label className="form-label required" style={{ fontWeight: '600', marginBottom: '0.35rem' }}>
-                  Payment Method
+                <label className="form-label required">
+                  Payment method *
                 </label>
                 <select
                   className="form-control"
@@ -817,23 +898,24 @@ const ReservationDetails = () => {
               </div>
 
               {/* Payment Date & Reference */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="payment-form-grid">
                 <div className="form-group">
-                  <label className="form-label" style={{ fontWeight: '600', marginBottom: '0.35rem' }}>
-                    Payment Date & Time
+                  <label className="form-label required">
+                    Payment date & time *
                   </label>
                   <input
                     type="datetime-local"
                     className="form-control"
                     value={paymentForm.paymentDate}
                     onChange={(e) => setPaymentForm({ ...paymentForm, paymentDate: e.target.value })}
+                    required
                     disabled={submittingPayment}
                   />
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label" style={{ fontWeight: '600', marginBottom: '0.35rem' }}>
-                    Reference / Receipt #
+                  <label className="form-label">
+                    Transaction / reference number <span className="rd-optional-label">Optional</span>
                   </label>
                   <input
                     type="text"
@@ -848,8 +930,8 @@ const ReservationDetails = () => {
 
               {/* Notes */}
               <div className="form-group">
-                <label className="form-label" style={{ fontWeight: '600', marginBottom: '0.35rem' }}>
-                  Internal Folio Notes (Optional)
+                <label className="form-label">
+                  Payment notes <span className="rd-optional-label">Optional</span>
                 </label>
                 <textarea
                   className="form-control"
@@ -872,13 +954,13 @@ const ReservationDetails = () => {
                 }}>
                   {Number(paymentForm.amount) > outstandingBalance ? (
                     <span style={{ color: '#b91c1c', fontWeight: '600' }}>
-                      Amount exceeds outstanding balance by LKR {(Number(paymentForm.amount) - outstandingBalance).toLocaleString()}!
+                      Amount exceeds outstanding balance by {formatLkr(Number(paymentForm.amount) - outstandingBalance)}!
                     </span>
                   ) : (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ color: '#166534' }}>Remaining Balance After Payment:</span>
                       <strong style={{ color: '#166534', fontSize: '1rem' }}>
-                        LKR {Math.max(0, outstandingBalance - Number(paymentForm.amount)).toLocaleString()}
+                        {formatLkr(Math.max(0, outstandingBalance - Number(paymentForm.amount)))}
                       </strong>
                     </div>
                   )}
@@ -886,7 +968,7 @@ const ReservationDetails = () => {
               )}
 
               {/* Footer Actions */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+              <div className="rd-form-actions">
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -897,14 +979,14 @@ const ReservationDetails = () => {
                 </button>
                 <button
                   type="submit"
-                  className="btn btn-success"
+                  className="rd-primary-action rd-submit-payment"
                   disabled={
                     submittingPayment ||
                     !paymentForm.amount ||
                     Number(paymentForm.amount) <= 0 ||
                     Number(paymentForm.amount) > outstandingBalance
                   }
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                  aria-live="polite"
                 >
                   {submittingPayment ? (
                     <>

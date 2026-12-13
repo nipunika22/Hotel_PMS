@@ -5,6 +5,7 @@ import { FaChartBar, FaFileAlt, FaUsers, FaPlane, FaDollarSign } from 'react-ico
 import { reservationAPI, roomAPI, guestAPI, travelAgentAPI, invoiceAPI, guestExpenseAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
+import { bookingSourceLabel, normalizeBookingSource } from '../utils/bookingSource';
 import './Reports.css';
 
 const percentage = (part, total) => (total > 0 ? (part / total) * 100 : 0).toFixed(1);
@@ -64,7 +65,8 @@ const Reports = () => {
       // Calculate booking source breakdown
       const reservations = reservationsRes.data;
       const sourceBreakdown = reservations.reduce((acc, res) => {
-        acc[res.bookingSource] = (acc[res.bookingSource] || 0) + 1;
+        const source = normalizeBookingSource(res.bookingSource) || 'other';
+        acc[source] = (acc[source] || 0) + 1;
         return acc;
       }, {});
 
@@ -276,7 +278,7 @@ const Reports = () => {
                     return (
                       <div key={source} style={{ padding: '1rem', background: '#f8fafc', borderRadius: '8px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                          <span style={{ fontWeight: '600' }}>{source}</span>
+                          <span style={{ fontWeight: '600' }}>{bookingSourceLabel(source)}</span>
                           <span className="badge badge-info">{count}</span>
                         </div>
                         <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>

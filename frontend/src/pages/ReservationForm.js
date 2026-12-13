@@ -5,6 +5,17 @@ import DatePicker from 'react-datepicker';
 import { FaArrowLeft, FaBed, FaCalendarAlt, FaClipboardList, FaSearch, FaUser } from 'react-icons/fa';
 import { reservationAPI, guestAPI, roomAPI, travelAgentAPI } from '../services/api';
 import { toast } from 'react-toastify';
+import { normalizeBookingSource } from '../utils/bookingSource';
+import { calculateReservationTotals, toFiniteNumber } from '../utils/reservationForm';
+
+const toArray = (value) => Array.isArray(value) ? value : [];
+const numberInputValue = (value) => (
+  typeof value === 'string' ? value : Number.isFinite(value) ? value : ''
+);
+const optionalNumber = (value) => (
+  value === '' || value === null || value === undefined ? 0 : toFiniteNumber(value)
+);
+const formatAmount = (value) => value === null ? '—' : Number(value).toLocaleString();
 
 const ReservationForm = () => {
   const navigate = useNavigate();
@@ -25,7 +36,7 @@ const ReservationForm = () => {
   const [formData, setFormData] = useState({
     guestId: '',
     roomId: '',
-    bookingSource: 'Walk-in',
+    bookingSource: 'walk_in',
     travelAgentId: '',
     bookingReference: '',
     checkInDate: new Date(),
@@ -46,6 +57,10 @@ const ReservationForm = () => {
 
   const [selectedGuest, setSelectedGuest] = useState(null);
   const [selectedRoom, setSelectedRoom] = useState(null);
+  const guestSearchTerm = typeof searchQuery === 'string' ? searchQuery : '';
+  const guestResults = toArray(searchResults);
+  const roomResults = toArray(availableRooms);
+  const activeTravelAgents = toArray(travelAgents);
 
   useEffect(() => {
     fetchTravelAgents();
@@ -57,7 +72,7 @@ const ReservationForm = () => {
   const fetchTravelAgents = async () => {
     try {
       const response = await travelAgentAPI.getActiveAgents();
-      setTravelAgents(Array.isArray(response.data) ? response.data : []);
+      setTravelAgents(toArray(response?.data));
     } catch (error) {
       toast.error(error.response?.data?.error || 'Failed to load travel agents');
     }
@@ -66,18 +81,36 @@ const ReservationForm = () => {
   const fetchReservation = async () => {
     try {
       const response = await reservationAPI.getReservation(id);
-      const data = response.data;
+      const data = response?.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('Reservation response was invalid');
+      }
+      const checkInDate = data.checkInDate ? new Date(data.checkInDate) : null;
+      const checkOutDate = data.checkOutDate ? new Date(data.checkOutDate) : null;
       setFormData(prev => ({
         ...prev,
         ...data,
         guestId: data.guest?._id || data.guest || '',
         roomId: data.room?._id || data.room || '',
+        bookingSource: normalizeBookingSource(data.bookingSource),
         travelAgentId: data.travelAgent?._id || data.travelAgent || '',
-        checkInDate: new Date(data.checkInDate),
-        checkOutDate: new Date(data.checkOutDate)
+        bookingReference: data.bookingReference ?? '',
+        checkInDate: checkInDate && Number.isFinite(checkInDate.getTime()) ? checkInDate : null,
+        checkOutDate: checkOutDate && Number.isFinite(checkOutDate.getTime()) ? checkOutDate : null,
+        numberOfAdults: data.numberOfAdults ?? 1,
+        numberOfChildren: data.numberOfChildren ?? 0,
+        numberOfRooms: data.numberOfRooms ?? 1,
+        ratePerNight: data.ratePerNight ?? '',
+        taxAmount: data.taxAmount ?? 0,
+        discountAmount: data.discountAmount ?? 0,
+        discountReason: data.discountReason ?? '',
+        advancePayment: data.advancePayment ?? 0,
+        mealPlan: data.mealPlan ?? 'None',
+        specialRequests: data.specialRequests ?? '',
+        purpose: data.purpose ?? 'Leisure'
       }));
       setSelectedGuest(data.guest || null);
-      setSelectedRoom(data.room);
+      setSelectedRoom(data.room || null);
       setStep(4);
     } catch (error) {
       toast.error('Failed to load reservation');
@@ -88,15 +121,17 @@ const ReservationForm = () => {
   };
 
   const searchGuests = async () => {
-    if (searchQuery.trim().length < 2) {
+    const query = guestSearchTerm.trim();
+    if (query.length < 2) {
       toast.info('Enter at least two characters to search for a guest.');
       return;
     }
     setSearchingGuests(true);
     try {
-      const response = await guestAPI.searchGuests(searchQuery.trim());
-      setSearchResults(Array.isArray(response.data) ? response.data : []);
-      if (!response.data?.length) toast.info('No guests matched that search. You can register a guest first.');
+      const response = await guestAPI.searchGuests(query);
+      const guests = toArray(response?.data);
+      setSearchResults(guests);
+      if (guests.length === 0) toast.info('No guests matched that search. You can register a guest first.');
     } catch (error) {
       toast.error(error.response?.data?.error || 'Guest search failed. Please retry.');
     } finally {
@@ -126,7 +161,7 @@ const ReservationForm = () => {
         formData.checkOutDate.toISOString(),
         formData.roomType
       );
-      setAvailableRooms(Array.isArray(response.data) ? response.data : []);
+      setAvailableRooms(toArray(response?.data));
       setRoomSearchComplete(true);
       return true;
     } catch (error) {
@@ -143,16 +178,8 @@ const ReservationForm = () => {
     setFormData(prev => ({
       ...prev,
       roomId: room._id,
-      ratePerNight: room.basePrice
+      ratePerNight: room.basePrice ?? ''
     }));
-  };
-
-  const calculateTotal = () => {
-    const dateDiff = (new Date(formData.checkOutDate) - new Date(formData.checkInDate)) / (1000 * 60 * 60 * 24);
-    const nights = Number.isFinite(dateDiff) && dateDiff > 0 ? Math.ceil(dateDiff) : 0;
-    const roomCharges = (Number(formData.ratePerNight) || 0) * nights * (Number(formData.numberOfRooms) || 0);
-    const total = roomCharges + (Number(formData.taxAmount) || 0) - (Number(formData.discountAmount) || 0);
-    return { nights, roomCharges, total };
   };
 
   const handleSubmit = async (e) => {
@@ -170,13 +197,30 @@ const ReservationForm = () => {
       setStep(2);
       return;
     }
-    const amounts = ['numberOfAdults', 'numberOfChildren', 'numberOfRooms', 'ratePerNight', 'taxAmount', 'discountAmount', 'advancePayment'].map(key => Number(formData[key]));
-    if (amounts.some(value => !Number.isFinite(value)) || Number(formData.numberOfAdults) < 1 || Number(formData.numberOfChildren) < 0 || Number(formData.numberOfRooms) < 1 ||
-      Number(formData.ratePerNight) <= 0 || Number(formData.taxAmount) < 0 || Number(formData.discountAmount) < 0 || Number(formData.advancePayment) < 0) {
+    const amounts = {
+      numberOfAdults: toFiniteNumber(formData.numberOfAdults),
+      numberOfChildren: optionalNumber(formData.numberOfChildren),
+      numberOfRooms: toFiniteNumber(formData.numberOfRooms),
+      ratePerNight: toFiniteNumber(formData.ratePerNight),
+      taxAmount: optionalNumber(formData.taxAmount),
+      discountAmount: optionalNumber(formData.discountAmount),
+      advancePayment: optionalNumber(formData.advancePayment)
+    };
+    if (Object.values(amounts).some(value => value === null) ||
+      !Number.isInteger(amounts.numberOfAdults) || amounts.numberOfAdults < 1 ||
+      !Number.isInteger(amounts.numberOfChildren) || amounts.numberOfChildren < 0 ||
+      !Number.isInteger(amounts.numberOfRooms) || amounts.numberOfRooms < 1 ||
+      amounts.ratePerNight <= 0 || amounts.taxAmount < 0 || amounts.discountAmount < 0 || amounts.advancePayment < 0) {
       toast.error('Review guest counts and reservation amounts. They must be valid non-negative values.');
       return;
     }
-    if (formData.bookingSource === 'Travel Agent' && !formData.travelAgentId) {
+    const nights = Math.ceil((formData.checkOutDate - formData.checkInDate) / (1000 * 60 * 60 * 24));
+    const roomCharges = amounts.ratePerNight * nights * amounts.numberOfRooms;
+    if (!Number.isFinite(roomCharges) || amounts.discountAmount > roomCharges + amounts.taxAmount) {
+      toast.error('Discount cannot exceed the reservation charges.');
+      return;
+    }
+    if (formData.bookingSource === 'travel_agent' && !formData.travelAgentId) {
       toast.error('Select a travel agent for this booking source.');
       setStep(4);
       return;
@@ -190,13 +234,13 @@ const ReservationForm = () => {
         bookingReference: formData.bookingReference,
         checkInDate: formData.checkInDate.toISOString(),
         checkOutDate: formData.checkOutDate.toISOString(),
-        numberOfAdults: Number(formData.numberOfAdults),
-        numberOfChildren: Number(formData.numberOfChildren) || 0,
+        numberOfAdults: amounts.numberOfAdults,
+        numberOfChildren: amounts.numberOfChildren,
         roomType: formData.roomType,
-        numberOfRooms: Number(formData.numberOfRooms),
-        ratePerNight: Number(formData.ratePerNight),
-        taxAmount: Number(formData.taxAmount) || 0,
-        discountAmount: Number(formData.discountAmount) || 0,
+        numberOfRooms: amounts.numberOfRooms,
+        ratePerNight: amounts.ratePerNight,
+        taxAmount: amounts.taxAmount,
+        discountAmount: amounts.discountAmount,
         discountReason: formData.discountReason,
         mealPlan: formData.mealPlan,
         specialRequests: formData.specialRequests,
@@ -208,7 +252,7 @@ const ReservationForm = () => {
           ...data,
           guest: formData.guestId,
           room: formData.roomId || null,
-          travelAgent: formData.travelAgentId || null
+          travelAgent: formData.bookingSource === 'travel_agent' ? formData.travelAgentId : null
         });
         toast.success('Reservation updated successfully');
       } else {
@@ -216,8 +260,8 @@ const ReservationForm = () => {
           ...data,
           guestId: formData.guestId,
           roomId: formData.roomId || undefined,
-          travelAgentId: formData.travelAgentId || undefined,
-          advancePayment: Number(formData.advancePayment) || 0
+          travelAgentId: formData.bookingSource === 'travel_agent' ? formData.travelAgentId : undefined,
+          advancePayment: amounts.advancePayment
         });
         toast.success('Reservation created successfully');
       }
@@ -229,7 +273,11 @@ const ReservationForm = () => {
     }
   };
 
-  const { nights, roomCharges, total } = calculateTotal();
+  const { nights, roomCharges, total, balanceDue } = calculateReservationTotals(formData);
+  const rateAmount = toFiniteNumber(formData.ratePerNight);
+  const taxAmount = optionalNumber(formData.taxAmount);
+  const discountAmount = optionalNumber(formData.discountAmount);
+  const advancePayment = optionalNumber(formData.advancePayment);
 
   if (loadingReservation) {
     return <div className="content-wrapper reservation-page"><div className="card" role="status" aria-live="polite">Loading reservation details…</div></div>;
@@ -281,16 +329,16 @@ const ReservationForm = () => {
                         type="text"
                         className="form-control"
                         placeholder="Search by name, phone, email..."
-                        value={searchQuery}
+                        value={guestSearchTerm}
                         onChange={(e) => setSearchQuery(e.target.value)}
                       />
-                      <button type="button" onClick={searchGuests} className="btn btn-primary" disabled={searchingGuests || searchQuery.trim().length < 2} aria-label="Search guests">
+                      <button type="button" onClick={searchGuests} className="btn btn-primary" disabled={searchingGuests || guestSearchTerm.trim().length < 2} aria-label="Search guests">
                         {searchingGuests ? 'Searching…' : <FaSearch />}
                       </button>
                     </div>
                   </div>
 
-                  {searchResults.length > 0 && (
+                  {guestResults.length > 0 && (
                     <div className="table-container">
                       <table className="table">
                         <thead>
@@ -302,7 +350,7 @@ const ReservationForm = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {searchResults.map((guest) => (
+                          {guestResults.map((guest) => (
                             <tr key={guest._id}>
                               <td>{guest.firstName} {guest.lastName}</td>
                               <td>{guest.phone}</td>
@@ -427,8 +475,8 @@ const ReservationForm = () => {
                   <input
                     type="number"
                     className="form-control"
-                    value={formData.numberOfRooms}
-                    onChange={(e) => setFormData({ ...formData, numberOfRooms: parseInt(e.target.value) })}
+                    value={numberInputValue(formData.numberOfRooms)}
+                    onChange={(e) => setFormData(prev => ({ ...prev, numberOfRooms: e.target.value }))}
                     min="1"
                     required
                   />
@@ -439,8 +487,8 @@ const ReservationForm = () => {
                   <input
                     type="number"
                     className="form-control"
-                    value={formData.numberOfAdults}
-                    onChange={(e) => setFormData({ ...formData, numberOfAdults: parseInt(e.target.value) })}
+                    value={numberInputValue(formData.numberOfAdults)}
+                    onChange={(e) => setFormData(prev => ({ ...prev, numberOfAdults: e.target.value }))}
                     min="1"
                     required
                   />
@@ -451,8 +499,8 @@ const ReservationForm = () => {
                   <input
                     type="number"
                     className="form-control"
-                    value={formData.numberOfChildren}
-                    onChange={(e) => setFormData({ ...formData, numberOfChildren: parseInt(e.target.value) })}
+                    value={numberInputValue(formData.numberOfChildren)}
+                    onChange={(e) => setFormData(prev => ({ ...prev, numberOfChildren: e.target.value }))}
                     min="0"
                   />
                 </div>
@@ -483,20 +531,20 @@ const ReservationForm = () => {
               
               {!roomSearchComplete ? (
                 <div className="empty-state"><p>Check availability for the selected dates to view matching rooms.</p></div>
-              ) : availableRooms.length === 0 ? (
+              ) : roomResults.length === 0 ? (
                 <div className="empty-state">
                   <p>No rooms available for selected dates</p>
                   <p>You can continue without assigning a room and assign one later.</p>
                 </div>
               ) : (
                 <div className="reservation-room-grid">
-                  {availableRooms.map((room) => {
+                  {roomResults.map((room) => {
                     const isSelected = selectedRoom?._id === room._id;
                     return (
                       <article key={room._id} className={`reservation-room-option${isSelected ? ' is-selected' : ''}`}>
                         <div className="reservation-room-option-top"><span className="reservation-room-number">Room {room.roomNumber}</span>{isSelected && <span className="reservation-selected-label">Selected</span>}</div>
                         <p>{room.roomType}{room.floor ? ` · Floor ${room.floor}` : ''}</p>
-                        <div className="reservation-room-meta"><span>Capacity <strong>{room.capacity.maxOccupancy}</strong></span><strong className="reservation-room-price">LKR {Number(room.basePrice || 0).toLocaleString()} <small>/ night</small></strong></div>
+                        <div className="reservation-room-meta"><span>Capacity <strong>{room.capacity?.maxOccupancy ?? '—'}</strong></span><strong className="reservation-room-price">LKR {Number(room.basePrice || 0).toLocaleString()} <small>/ night</small></strong></div>
                         <button type="button" onClick={() => selectRoom(room)} className={isSelected ? 'btn btn-outline reservation-room-action' : 'btn btn-primary reservation-room-action'}>{isSelected ? 'Selected' : 'Select room'}</button>
                       </article>
                     );
@@ -526,22 +574,27 @@ const ReservationForm = () => {
                   <select
                     className="form-control"
                     value={formData.bookingSource}
-                    onChange={(e) => setFormData({ ...formData, bookingSource: e.target.value })}
+                    onChange={(e) => setFormData(prev => ({
+                      ...prev,
+                      bookingSource: e.target.value,
+                      travelAgentId: e.target.value === 'travel_agent' ? prev.travelAgentId : ''
+                    }))}
                     required
                   >
-                    <option value="Walk-in">Walk-in</option>
+                    <option value="direct">Direct Booking</option>
+                    <option value="website">Website</option>
+                    <option value="walk_in">Walk-in</option>
                     <option value="Booking.com">Booking.com</option>
                     <option value="Agoda">Agoda</option>
                     <option value="Airbnb">Airbnb</option>
-                    <option value="Travel Agent">Travel Agent</option>
-                    <option value="Hotel Website">Hotel Website</option>
+                    <option value="travel_agent">Travel Agent</option>
                     <option value="Phone">Phone</option>
                     <option value="Email">Email</option>
-                    <option value="Other">Other</option>
+                    <option value="other">Other</option>
                   </select>
                 </div>
 
-                {formData.bookingSource === 'Travel Agent' && (
+                {formData.bookingSource === 'travel_agent' && (
                   <div className="form-group">
                     <label className="form-label required">Travel Agent</label>
                     <select
@@ -551,7 +604,7 @@ const ReservationForm = () => {
                       required
                     >
                       <option value="">Select Agent</option>
-                      {travelAgents.map((agent) => (
+                      {activeTravelAgents.map((agent) => (
                         <option key={agent._id} value={agent._id}>
                           {agent.companyName} ({agent.agentCode})
                         </option>
@@ -576,9 +629,10 @@ const ReservationForm = () => {
                   <input
                     type="number"
                     className="form-control"
-                    value={formData.ratePerNight}
-                    onChange={(e) => setFormData({ ...formData, ratePerNight: parseFloat(e.target.value) })}
+                    value={numberInputValue(formData.ratePerNight)}
+                    onChange={(e) => setFormData(prev => ({ ...prev, ratePerNight: e.target.value }))}
                     min="0.01"
+                    step="0.01"
                     required
                   />
                 </div>
@@ -588,9 +642,10 @@ const ReservationForm = () => {
                   <input
                     type="number"
                     className="form-control"
-                    value={formData.taxAmount}
-                    onChange={(e) => setFormData({ ...formData, taxAmount: parseFloat(e.target.value) || 0 })}
+                    value={numberInputValue(formData.taxAmount)}
+                    onChange={(e) => setFormData(prev => ({ ...prev, taxAmount: e.target.value }))}
                     min="0"
+                    step="0.01"
                   />
                 </div>
 
@@ -599,9 +654,10 @@ const ReservationForm = () => {
                   <input
                     type="number"
                     className="form-control"
-                    value={formData.discountAmount}
-                    onChange={(e) => setFormData({ ...formData, discountAmount: parseFloat(e.target.value) || 0 })}
+                    value={numberInputValue(formData.discountAmount)}
+                    onChange={(e) => setFormData(prev => ({ ...prev, discountAmount: e.target.value }))}
                     min="0"
+                    step="0.01"
                   />
                 </div>
 
@@ -619,7 +675,7 @@ const ReservationForm = () => {
 
                 {!isEdit && <div className="form-group">
                   <label className="form-label">Advance Payment</label>
-                  <input type="number" className="form-control" value={formData.advancePayment} onChange={(e) => setFormData(prev => ({ ...prev, advancePayment: parseFloat(e.target.value) || 0 }))} min="0" step="0.01" />
+                  <input type="number" className="form-control" value={numberInputValue(formData.advancePayment)} onChange={(e) => setFormData(prev => ({ ...prev, advancePayment: e.target.value }))} min="0" step="0.01" />
                 </div>}
 
                 <div className="form-group">
@@ -673,7 +729,7 @@ const ReservationForm = () => {
                 </div>
                 <div className="reservation-price-row">
                   <span>Rate per Night:</span>
-                  <strong>LKR {Number(formData.ratePerNight || 0).toLocaleString()}</strong>
+                  <strong>{rateAmount === null ? '—' : `LKR ${formatAmount(rateAmount)}`}</strong>
                 </div>
                 <div className="reservation-price-row">
                   <span>Number of Rooms:</span>
@@ -681,27 +737,27 @@ const ReservationForm = () => {
                 </div>
                 <div className="reservation-price-row">
                   <span>Room Charges:</span>
-                  <strong>LKR {roomCharges.toLocaleString()}</strong>
+                  <strong>{roomCharges === null ? '—' : `LKR ${formatAmount(roomCharges)}`}</strong>
                 </div>
                 <div className="reservation-price-row">
                   <span>Tax:</span>
-                  <strong>LKR {Number(formData.taxAmount || 0).toLocaleString()}</strong>
+                  <strong>{taxAmount === null ? '—' : `LKR ${formatAmount(taxAmount)}`}</strong>
                 </div>
                 <div className="reservation-price-row">
                   <span>Discount:</span>
-                  <strong>- LKR {Number(formData.discountAmount || 0).toLocaleString()}</strong>
+                  <strong>{discountAmount === null ? '—' : `- LKR ${formatAmount(discountAmount)}`}</strong>
                 </div>
                 <div className="reservation-price-row reservation-price-total">
                   <span><strong>Total Amount:</strong></span>
-                  <strong>LKR {total.toLocaleString()}</strong>
+                  <strong>{total === null ? '—' : `LKR ${formatAmount(total)}`}</strong>
                 </div>
                 <div className="reservation-price-row">
                   <span>Advance Paid:</span>
-                  <strong>LKR {Number(formData.advancePayment || 0).toLocaleString()}</strong>
+                  <strong>{advancePayment === null ? '—' : `LKR ${formatAmount(advancePayment)}`}</strong>
                 </div>
                 <div className="reservation-price-row reservation-price-balance">
                   <span><strong>Balance Due:</strong></span>
-                  <strong>LKR {(total - Number(formData.advancePayment || 0)).toLocaleString()}</strong>
+                  <strong>{balanceDue === null ? '—' : `LKR ${formatAmount(balanceDue)}`}</strong>
                 </div>
               </div>
 

@@ -47,9 +47,22 @@ const TravelAgentForm = () => {
       const response = await travelAgentAPI.getAgent(id);
       const data = response.data;
       setFormData({
+        ...formData,
         ...data,
+        agentName: data.agentName || '',
+        companyName: data.companyName || '',
+        agentCode: data.agentCode || '',
+        contactPerson: data.contactPerson || '',
+        email: data.email || '',
+        phone: data.phone || '',
+        licenseNumber: data.licenseNumber || '',
+        address: { ...formData.address, ...(data.address || {}) },
+        commissionRate: data.commissionRate ?? formData.commissionRate,
+        paymentTerms: data.paymentTerms || formData.paymentTerms,
+        creditLimit: data.creditLimit ?? formData.creditLimit,
         contractStartDate: data.contractStartDate ? new Date(data.contractStartDate) : new Date(),
-        contractEndDate: data.contractEndDate ? new Date(data.contractEndDate) : null
+        contractEndDate: data.contractEndDate ? new Date(data.contractEndDate) : null,
+        status: data.status || 'Active'
       });
     } catch (error) {
       toast.error('Failed to load agent data');
@@ -59,6 +72,7 @@ const TravelAgentForm = () => {
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
+    const normalizedValue = name === 'agentCode' ? value.toUpperCase() : value;
     
     if (name.includes('.')) {
       const [parent, child] = name.split('.');
@@ -66,24 +80,86 @@ const TravelAgentForm = () => {
         ...prev,
         [parent]: {
           ...prev[parent],
-          [child]: value
+          [child]: normalizedValue
         }
       }));
     } else {
       setFormData(prev => ({
         ...prev,
-        [name]: type === 'number' ? (parseFloat(value) || 0) : value
+        [name]: type === 'number'
+          ? (value === '' ? '' : (parseFloat(value) || 0))
+          : normalizedValue
       }));
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const requiredValues = [
+      ['Company name', formData.companyName],
+      ['Agent name', formData.agentName],
+      ['Agent code', formData.agentCode],
+      ['Contact person', formData.contactPerson],
+      ['Email', formData.email],
+      ['Phone', formData.phone]
+    ];
+    const missingField = requiredValues.find(([, value]) => !String(value || '').trim());
+    if (missingField) {
+      toast.error(`${missingField[0]} is required`);
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      toast.error('Enter a valid email address');
+      return;
+    }
+
+    const phone = formData.phone.trim();
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (!/^\+?[0-9().\s-]+$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+      toast.error('Enter a valid phone number');
+      return;
+    }
+
+    const commissionRate = Number(formData.commissionRate);
+    if (formData.commissionRate === '' || !Number.isFinite(commissionRate) ||
+        commissionRate < 0 || commissionRate > 100) {
+      toast.error('Commission rate must be between 0 and 100');
+      return;
+    }
+
+    const creditLimit = Number(formData.creditLimit);
+    if (!Number.isFinite(creditLimit) || creditLimit < 0) {
+      toast.error('Credit limit must be a non-negative number');
+      return;
+    }
+
+    if (!(formData.contractStartDate instanceof Date) ||
+        Number.isNaN(formData.contractStartDate.getTime())) {
+      toast.error('Enter a valid contract start date');
+      return;
+    }
+    if (formData.contractEndDate &&
+        (!(formData.contractEndDate instanceof Date) ||
+         Number.isNaN(formData.contractEndDate.getTime()) ||
+         formData.contractEndDate < formData.contractStartDate)) {
+      toast.error('Contract end date cannot be earlier than contract start date');
+      return;
+    }
+
     setLoading(true);
 
     try {
       const dataToSend = {
         ...formData,
+        agentName: formData.agentName.trim(),
+        companyName: formData.companyName.trim(),
+        agentCode: formData.agentCode.trim().toUpperCase(),
+        contactPerson: formData.contactPerson.trim(),
+        email: formData.email.trim(),
+        phone,
+        commissionRate,
+        creditLimit,
         contractStartDate: formData.contractStartDate?.toISOString(),
         contractEndDate: formData.contractEndDate?.toISOString() || null
       };
@@ -114,7 +190,7 @@ const TravelAgentForm = () => {
 
       <div className="content-wrapper">
         <div className="card travel-agent-form-card">
-          <form onSubmit={handleSubmit} className="travel-agent-form">
+          <form onSubmit={handleSubmit} className="travel-agent-form" noValidate>
             <section className="travel-agent-form-section">
             <h3 className="travel-agent-section-title">Company Information</h3>
             <div className="travel-agent-form-grid">
@@ -219,6 +295,8 @@ const TravelAgentForm = () => {
                   className="form-control"
                   value={formData.phone}
                   onChange={handleChange}
+                  pattern="\+?[0-9().\s-]{7,25}"
+                  title="Enter a phone number with 7 to 15 digits"
                   required
                 />
               </div>

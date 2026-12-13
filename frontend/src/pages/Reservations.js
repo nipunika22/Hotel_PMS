@@ -9,6 +9,7 @@ import PageHeader from '../components/ui/PageHeader';
 import StatusBadge from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
 import { TableSkeleton } from '../components/ui/LoadingSkeleton';
+import { bookingSourceLabel } from '../utils/bookingSource';
 
 const Reservations = () => {
   const navigate = useNavigate();
@@ -214,7 +215,14 @@ const Reservations = () => {
                       <td>{format(new Date(reservation.checkInDate), 'MMM dd, yyyy')}</td>
                       <td>{format(new Date(reservation.checkOutDate), 'MMM dd, yyyy')}</td>
                       <td>{reservation.numberOfGuests ?? ((reservation.numberOfAdults || 0) + (reservation.numberOfChildren || 0))}</td>
-                      <td><StatusBadge status={reservation.bookingSource} /></td>
+                      <td>
+                        <StatusBadge status={bookingSourceLabel(reservation.bookingSource)} />
+                        {reservation.travelAgent && (
+                          <div className="table-cell-sub">
+                            {reservation.travelAgent.companyName} ({reservation.travelAgent.agentCode})
+                          </div>
+                        )}
+                      </td>
                       <td><StatusBadge status={reservation.status} /></td>
                       <td>
                         <StatusBadge status={reservation.paymentStatus || 'Unavailable'} />

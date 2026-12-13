@@ -274,6 +274,11 @@
   .serendib-pay-header-left { min-width: 0; gap: .6rem; }
   .serendib-pay-title { font-size: 1.05rem; }
   .serendib-pay-subtitle { overflow-wrap: anywhere; }
+  .payment-context-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .8rem; }
+  .payment-context-grid .payment-context-balance { grid-column: 1 / -1; }
+  .payment-quick-actions { align-items: flex-start; flex-direction: column; gap: .5rem; }
+  .payment-form-grid { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .serendib-pay-modal form { padding: 1rem !important; }
   .serendib-pay-body { padding: 1rem; gap: 1rem; }
   .serendib-order-card { min-width: 0; padding: .9rem; }
   .serendib-price-row, .serendib-price-total-row { align-items: flex-start; }
@@ -345,6 +350,76 @@
   padding: 0.75rem 0.5rem;
   border-bottom: 1px solid var(--serendib-border-light);
   font-size: 0.9rem;
+}
+
+.payment-context-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.75rem;
+  padding: 1rem;
+  background: #FFFFFF;
+  border: 1px solid var(--serendib-border-sand);
+  border-radius: 0.75rem;
+}
+
+.payment-context-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.payment-context-grid span {
+  color: var(--serendib-text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.payment-context-grid strong {
+  color: var(--serendib-text-primary);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.payment-context-grid .payment-context-balance strong {
+  color: #9a641d;
+  font-size: 1rem;
+}
+
+.payment-quick-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--serendib-text-muted);
+  font-size: 0.85rem;
+}
+
+.payment-quick-actions > div {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.payment-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (max-width: 640px) {
+  .payment-context-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .payment-context-grid .payment-context-balance {
+    grid-column: 1 / -1;
+  }
+
+  .payment-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media print {

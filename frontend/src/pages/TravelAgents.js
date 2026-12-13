@@ -1,7 +1,7 @@
 // frontend/src/pages/TravelAgents.js
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaPlus, FaEdit, FaTrash, FaSearch, FaPlane } from 'react-icons/fa';
+import { FaPlus, FaEdit, FaTrash, FaSearch, FaPlane, FaChartPie } from 'react-icons/fa';
 import { travelAgentAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import PageHeader from '../components/ui/PageHeader';
@@ -59,6 +59,9 @@ const TravelAgents = () => {
           title="Travel Agents" 
           subtitle="Manage partner agencies, commissions and booking attributions."
         >
+          <button onClick={() => navigate('/travel-agents/commissions')} className="btn btn-secondary">
+            <FaChartPie /> Commissions & Reports
+          </button>
           <button onClick={() => navigate('/travel-agents/new')} className="btn btn-primary">
             <FaPlus /> Add Agent
           </button>

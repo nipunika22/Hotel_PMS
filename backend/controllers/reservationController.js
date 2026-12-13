@@ -5,12 +5,40 @@ const Guest = require("../models/Guest");
 const Room = require("../models/Room");
 const TravelAgent = require("../models/TravelAgent");
 const { assertAvailable, findCheckedInLegacyBooking } = require("../services/availabilityService");
-const { calculateCharges, assertTransition, generateReservationNumber } = require("../services/reservationService");
+const {
+  calculateCharges,
+  assertTransition,
+  generateReservationNumber,
+  normalizeBookingSource
+} = require("../services/reservationService");
+const {
+  createPendingCommission
+} = require("../services/travelAgentCommissionService");
+const TravelAgentCommission = require("../models/TravelAgentCommission");
 const { withRoomLock, runWithOptionalTransaction } = require("../utils/transactionHelper");
 const { getInvoicePaidAmount } = require("../services/paymentService");
 const { createCheckoutTask } = require("../services/housekeepingService");
 const { buildPropertyFilter, getActivePropertyId } = require("../middleware/propertyContext");
 const notificationService = require("../services/notificationService");
+
+function parseReservationNumber(value, field, { required = false, defaultValue, minimum = 0, integer = false } = {}) {
+  if (value === undefined || value === null) {
+    if (!required) return defaultValue;
+    throw Object.assign(new Error(`${field} is required`), { statusCode: 400 });
+  }
+  if (typeof value !== "number" && typeof value !== "string") {
+    throw Object.assign(new Error(`${field} must be a valid number`), { statusCode: 400 });
+  }
+  if (typeof value === "string" && !value.trim()) {
+    throw Object.assign(new Error(`${field} must be a valid number`), { statusCode: 400 });
+  }
+
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < minimum || (integer && !Number.isInteger(parsed))) {
+    throw Object.assign(new Error(`${field} must be a valid ${integer ? "whole number" : "amount"}`), { statusCode: 400 });
+  }
+  return parsed;
+}
 
 // Get all reservations
 exports.getReservations = async (req, res) => {
@@ -19,7 +47,8 @@ exports.getReservations = async (req, res) => {
     const reservations = await Reservation.find(filter)
       .populate("guest", "firstName lastName phone email")
       .populate("room", "roomNumber roomType")
-      .populate("travelAgent", "companyName agentCode")
+      .populate("travelAgent", "companyName agentName agentCode")
+      .populate("createdBy", "name email")
       .sort({ createdAt: -1 });
     res.json(reservations);
   } catch (err) {
@@ -40,7 +69,8 @@ exports.getReservationsByStatus = async (req, res) => {
     const reservations = await Reservation.find(filter)
       .populate("guest", "firstName lastName phone email")
       .populate("room", "roomNumber roomType")
-      .populate("travelAgent", "companyName")
+      .populate("travelAgent", "companyName agentName agentCode")
+      .populate("createdBy", "name email")
       .sort({ checkInDate: 1 });
 
     res.json(reservations);
@@ -77,6 +107,8 @@ exports.getReservationsByDateRange = async (req, res) => {
     const reservations = await Reservation.find(filter)
       .populate("guest", "firstName lastName phone")
       .populate("room", "roomNumber roomType")
+      .populate("travelAgent", "companyName agentName agentCode")
+      .populate("createdBy", "name email")
       .sort({ checkInDate: 1 });
 
     res.json(reservations);
@@ -108,6 +140,10 @@ exports.getReservation = async (req, res) => {
       resObj.booking = linkedBooking._id;
       resObj.bookingId = linkedBooking._id;
     }
+    const commission = await TravelAgentCommission.findOne({ reservation: reservation._id })
+      .select("rateSnapshot")
+      .lean();
+    resObj.commissionRateSnapshot = commission ? commission.rateSnapshot : null;
 
     res.json(resObj);
   } catch (err) {
@@ -140,13 +176,70 @@ exports.createReservation = async (req, res) => {
     additionalGuestIds
   } = req.body;
 
-  if (!guestId || !checkInDate || !checkOutDate || !numberOfAdults || !roomType || !ratePerNight) {
+  if (!guestId || !checkInDate || !checkOutDate || !roomType) {
     return res.status(400).json({ error: "Required fields are missing" });
+  }
+  if (!mongoose.Types.ObjectId.isValid(String(guestId))) {
+    return res.status(400).json({ error: "Invalid guest ID format" });
+  }
+  if (roomId && !mongoose.Types.ObjectId.isValid(String(roomId))) {
+    return res.status(400).json({ error: "Invalid room ID format" });
+  }
+
+  let numericValues;
+  try {
+    numericValues = {
+      numberOfAdults: parseReservationNumber(numberOfAdults, "Number of adults", { required: true, minimum: 1, integer: true }),
+      numberOfChildren: parseReservationNumber(numberOfChildren, "Number of children", { defaultValue: 0, integer: true }),
+      numberOfRooms: parseReservationNumber(numberOfRooms, "Number of rooms", { defaultValue: 1, minimum: 1, integer: true }),
+      ratePerNight: parseReservationNumber(ratePerNight, "Rate per night", { required: true, minimum: Number.MIN_VALUE }),
+      taxAmount: parseReservationNumber(taxAmount, "Tax amount", { defaultValue: 0 }),
+      discountAmount: parseReservationNumber(discountAmount, "Discount amount", { defaultValue: 0 }),
+      advancePayment: parseReservationNumber(advancePayment, "Advance payment", { defaultValue: 0 })
+    };
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+
+  const checkIn = new Date(checkInDate);
+  const checkOut = new Date(checkOutDate);
+  if (!Number.isFinite(checkIn.getTime()) || !Number.isFinite(checkOut.getTime())) {
+    return res.status(400).json({ error: "Check-in and check-out dates must be valid" });
+  }
+  const nights = Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24));
+  if (nights < 1) {
+    return res.status(400).json({ error: "Check-out date must be after check-in date" });
+  }
+  const roomCharges = numericValues.ratePerNight * nights * numericValues.numberOfRooms;
+  const totalAmount = roomCharges + numericValues.taxAmount - numericValues.discountAmount;
+  if (!Number.isFinite(roomCharges) || !Number.isFinite(totalAmount)) {
+    return res.status(400).json({ error: "Reservation amounts exceed supported numeric limits" });
+  }
+  if (numericValues.discountAmount > roomCharges + numericValues.taxAmount) {
+    return res.status(400).json({ error: "Discount cannot exceed reservation charges" });
+  }
+
+  const normalizedBookingSource = normalizeBookingSource(bookingSource);
+  if (!normalizedBookingSource) {
+    return res.status(400).json({ error: "Select a valid booking source" });
+  }
+  const hasTravelAgentId = travelAgentId !== undefined &&
+    travelAgentId !== null &&
+    String(travelAgentId).trim() !== "";
+  if (normalizedBookingSource === "travel_agent" && !hasTravelAgentId) {
+    return res.status(400).json({ error: "Travel agent is required for this booking source" });
+  }
+  if (normalizedBookingSource !== "travel_agent" && hasTravelAgentId) {
+    return res.status(400).json({ error: "Travel agent can only be assigned to Travel Agent bookings" });
+  }
+  if (hasTravelAgentId && !mongoose.Types.ObjectId.isValid(String(travelAgentId))) {
+    return res.status(400).json({ error: "Invalid travel agent ID format" });
   }
 
   try {
     const executeCreation = async () => {
       return runWithOptionalTransaction(async (session) => {
+        let travelAgent = null;
         let guestQuery = Guest.findOne(buildPropertyFilter(req, { _id: guestId }));
         if (session) guestQuery = guestQuery.session(session);
         const guest = await guestQuery;
@@ -168,44 +261,29 @@ exports.createReservation = async (req, res) => {
             throw err;
           }
 
-          await assertAvailable({ room: assignedRoom, roomId, checkInDate, checkOutDate }, session);
+          await assertAvailable({ room: assignedRoom, roomId, checkInDate: checkIn, checkOutDate: checkOut }, session);
         }
 
-        // Validate travel agent if booking source is Travel Agent
-        if (bookingSource === "Travel Agent") {
-          if (!travelAgentId) {
-            const err = new Error("Travel agent is required for this booking source");
-            err.statusCode = 400;
-            throw err;
-          }
+        if (normalizedBookingSource === "travel_agent") {
           let agentQuery = TravelAgent.findById(travelAgentId);
           if (session) agentQuery = agentQuery.session(session);
-          const agent = await agentQuery;
-          if (!agent) {
+          travelAgent = await agentQuery;
+          if (!travelAgent) {
             const err = new Error("Travel agent not found");
             err.statusCode = 404;
             throw err;
           }
-        }
-
-        // Calculate number of nights
-        const checkIn = new Date(checkInDate);
-        const checkOut = new Date(checkOutDate);
-        const nights = Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24));
-
-        if (nights < 1) {
-          const err = new Error("Check-out date must be after check-in date");
-          err.statusCode = 400;
-          throw err;
+          if (travelAgent.status !== "Active") {
+            const err = new Error("Only active travel agents can be used for new reservations");
+            err.statusCode = 400;
+            throw err;
+          }
         }
 
         // Generate reservation number
         const reservationNumber = await generateReservationNumber(session);
 
         // Calculate charges on the server; client-supplied totals are never trusted.
-        const roomCharges = ratePerNight * nights * (numberOfRooms || 1);
-        const totalAmount = roomCharges + (taxAmount || 0) - (discountAmount || 0);
-
         let targetPropertyId = req.propertyId || (assignedRoom && assignedRoom.property);
         if (!targetPropertyId) {
           targetPropertyId = await getActivePropertyId();
@@ -216,33 +294,41 @@ exports.createReservation = async (req, res) => {
           reservationNumber,
           guest: guestId,
           room: roomId || null,
-          bookingSource,
-          travelAgent: travelAgentId || null,
+          bookingSource: normalizedBookingSource,
+          travelAgent: travelAgent?._id || null,
           bookingReference,
           checkInDate: checkIn,
           checkOutDate: checkOut,
-          numberOfAdults,
-          numberOfChildren: numberOfChildren || 0,
+          numberOfAdults: numericValues.numberOfAdults,
+          numberOfChildren: numericValues.numberOfChildren,
           roomType,
-          numberOfRooms: numberOfRooms || 1,
-          ratePerNight,
+          numberOfRooms: numericValues.numberOfRooms,
+          ratePerNight: numericValues.ratePerNight,
           numberOfNights: nights,
           roomCharges,
-          taxAmount: taxAmount || 0,
-          discountAmount: discountAmount || 0,
+          taxAmount: numericValues.taxAmount,
+          discountAmount: numericValues.discountAmount,
           discountReason,
           totalAmount,
-          advancePayment: advancePayment || 0,
+          advancePayment: numericValues.advancePayment,
           mealPlan: mealPlan || "None",
           specialRequests,
           purpose,
-          numberOfGuests: numberOfAdults + (numberOfChildren || 0),
+          numberOfGuests: numericValues.numberOfAdults + numericValues.numberOfChildren,
           additionalGuests: additionalGuestIds || [],
-          paymentStatus: advancePayment > 0 ? "Partial" : "Pending",
+          paymentStatus: numericValues.advancePayment > 0 ? "Partial" : "Pending",
           createdBy: req.user.id
         });
 
         await newReservation.save({ session });
+
+        if (travelAgent) {
+          await createPendingCommission({
+            agent: travelAgent,
+            reservation: newReservation,
+            session
+          });
+        }
 
         // Update room status if room is assigned
         if (roomId) {
@@ -259,8 +345,8 @@ exports.createReservation = async (req, res) => {
         await guest.save({ session });
 
         // Update travel agent statistics
-        if (travelAgentId) {
-          let updateAgentQuery = TravelAgent.findByIdAndUpdate(travelAgentId, {
+        if (travelAgent) {
+          let updateAgentQuery = TravelAgent.findByIdAndUpdate(travelAgent._id, {
             $inc: { totalBookings: 1, totalRevenue: totalAmount }
           });
           if (session) updateAgentQuery = updateAgentQuery.session(session);
@@ -276,7 +362,13 @@ exports.createReservation = async (req, res) => {
     const reservation = await Reservation.findOne(buildPropertyFilter(req, { _id: reservationId }))
       .populate("guest")
       .populate("room")
-      .populate("travelAgent");
+      .populate("travelAgent")
+      .populate("createdBy", "name email");
+    const commission = await TravelAgentCommission.findOne({ reservation: reservationId })
+      .select("rateSnapshot")
+      .lean();
+    const reservationResponse = reservation.toObject();
+    reservationResponse.commissionRateSnapshot = commission ? commission.rateSnapshot : null;
 
     // Operational notifications
     try {
@@ -303,9 +395,22 @@ exports.createReservation = async (req, res) => {
       }).catch(err => console.error("Notification trigger error:", err));
     } catch (e) {}
 
-    res.status(201).json(reservation);
+    res.status(201).json(reservationResponse);
   } catch (err) {
     console.error("Create reservation error:", err);
+    if (err.name === "ValidationError") {
+      const details = Object.values(err.errors || {}).map((item) => `${item.path}: ${item.message}`);
+      return res.status(400).json({
+        error: "Reservation data failed validation",
+        details
+      });
+    }
+    if (err.name === "CastError") {
+      return res.status(400).json({ error: `Invalid value for ${err.path}` });
+    }
+    if (err.code === 11000) {
+      return res.status(409).json({ error: "A conflicting reservation record already exists" });
+    }
     res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : "Failed to create reservation" });
   }
 };
@@ -326,6 +431,47 @@ exports.updateReservation = async (req, res) => {
 
     if (!reservation) {
       return res.status(404).json({ error: "Reservation not found" });
+    }
+
+    const sourceProvided = Object.prototype.hasOwnProperty.call(updates, "bookingSource");
+    const agentProvided = Object.prototype.hasOwnProperty.call(updates, "travelAgent");
+    if (sourceProvided || agentProvided) {
+      const currentSource = normalizeBookingSource(reservation.bookingSource) || reservation.bookingSource;
+      const nextSource = sourceProvided
+        ? normalizeBookingSource(updates.bookingSource)
+        : currentSource;
+      const currentAgentId = reservation.travelAgent ? String(reservation.travelAgent) : null;
+      const nextAgentId = agentProvided
+        ? (updates.travelAgent ? String(updates.travelAgent).trim() : null)
+        : currentAgentId;
+
+      if (!nextSource) {
+        return res.status(400).json({ error: "Select a valid booking source" });
+      }
+      if (nextAgentId && !mongoose.Types.ObjectId.isValid(nextAgentId)) {
+        return res.status(400).json({ error: "Invalid travel agent ID format" });
+      }
+      if (nextSource === "travel_agent" && !nextAgentId) {
+        return res.status(400).json({ error: "Travel agent is required for this booking source" });
+      }
+      if (nextSource !== "travel_agent" && nextAgentId) {
+        return res.status(400).json({ error: "Travel agent can only be assigned to Travel Agent bookings" });
+      }
+
+      const attributionChanged = nextSource !== currentSource || nextAgentId !== currentAgentId;
+      if (attributionChanged && (
+        currentSource === "travel_agent" ||
+        nextSource === "travel_agent" ||
+        currentAgentId ||
+        nextAgentId
+      )) {
+        return res.status(409).json({
+          error: "Travel agent attribution can only be set when creating a reservation"
+        });
+      }
+
+      if (sourceProvided) updates.bookingSource = nextSource;
+      if (agentProvided) updates.travelAgent = nextAgentId;
     }
 
     if (updates.room) {

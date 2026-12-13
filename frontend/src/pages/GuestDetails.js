@@ -25,6 +25,7 @@ import { guestAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import { format } from 'date-fns';
 import StatusBadge from '../components/ui/StatusBadge';
+import { bookingSourceLabel } from '../utils/bookingSource';
 
 const GuestDetails = () => {
   const { id } = useParams();
@@ -482,7 +483,7 @@ const GuestDetails = () => {
                         <td>{res.checkInDate ? format(new Date(res.checkInDate), 'MMM dd, yyyy') : '-'}</td>
                         <td>{res.checkOutDate ? format(new Date(res.checkOutDate), 'MMM dd, yyyy') : '-'}</td>
                         <td>{res.numberOfAdults || 1} Adult(s)</td>
-                        <td>{res.bookingSource || 'Hotel Website'}</td>
+                        <td>{bookingSourceLabel(res.bookingSource || 'website')}</td>
                         <td>
                           <StatusBadge status={res.status || 'Confirmed'} />
                         </td>

@@ -23,7 +23,11 @@ const reservationSchema = new mongoose.Schema({
   },
   bookingSource: {
     type: String,
-    enum: ["Walk-in", "Booking.com", "Agoda", "Airbnb", "Travel Agent", "Hotel Website", "Phone", "Email", "Other"],
+    enum: [
+      "direct", "website", "walk_in", "travel_agent", "other",
+      "Direct Booking", "Website", "Walk-in", "Booking.com", "Agoda", "Airbnb",
+      "Travel Agent", "Hotel Website", "Phone", "Email", "Other"
+    ],
     required: true
   },
   travelAgent: {

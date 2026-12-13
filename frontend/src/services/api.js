@@ -85,7 +85,10 @@ export const travelAgentAPI = {
   updateAgent: (id, agentData) => api.put(`/travel-agents/${id}`, agentData),
   deleteAgent: (id) => api.delete(`/travel-agents/${id}`),
   updateBalance: (id, data) => api.put(`/travel-agents/${id}/balance`, data),
-  getAgentStats: () => api.get('/travel-agents/stats')
+  getAgentStats: () => api.get('/travel-agents/stats'),
+  getCommissions: (params) => api.get('/travel-agents/commissions', { params }),
+  confirmCommissionRate: (id, rate) => api.post(`/travel-agents/commissions/${id}/confirm-rate`, { rate }),
+  createCommissionPayment: (paymentData) => api.post('/travel-agents/commission-payments', paymentData)
 };
 
 // Reservation API

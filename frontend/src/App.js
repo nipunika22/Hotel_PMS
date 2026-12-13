@@ -32,6 +32,7 @@ import Rooms from './pages/Rooms';
 import RoomForm from './pages/RoomForm';
 import TravelAgents from './pages/TravelAgents';
 import TravelAgentForm from './pages/TravelAgentForm';
+import TravelAgentCommissions from './pages/TravelAgentCommissions';
 import GuestExpenses from './pages/GuestExpenses';
 import ExpenseForm from './pages/ExpenseForm';
 import Invoices from './pages/Invoices';
@@ -562,6 +563,14 @@ function AppContent() {
           element={
             <StaffRoute allowedRoles={ROUTE_ROLES.travelAgents}>
               <TravelAgents />
+            </StaffRoute>
+          }
+        />
+        <Route
+          path="/travel-agents/commissions"
+          element={
+            <StaffRoute allowedRoles={ROUTE_ROLES.travelAgents}>
+              <TravelAgentCommissions />
             </StaffRoute>
           }
         />

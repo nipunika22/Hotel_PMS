@@ -86,6 +86,8 @@ const restaurantSchema = new mongoose.Schema({
     default: 80,
     min: 1
   },
+  reservationDurationMinutes: { type: Number, min: 15, max: 480, default: 90 },
+  reservationTurnaroundMinutes: { type: Number, min: 0, max: 240, default: 15 },
   reservationPricePerGuest: {
     type: Number,
     default: 0,

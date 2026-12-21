@@ -2,6 +2,9 @@ const mongoose = require("mongoose");
 const Payment = require("../models/Payment");
 const RestaurantReservation = require("../models/RestaurantReservation");
 const RestaurantOrder = require("../models/RestaurantOrder");
+const DiningSession = require("../models/DiningSession");
+const Invoice = require("../models/Invoice");
+const { orderBalances } = require("./restaurantBilling");
 const { withRoomLock, runWithOptionalTransaction } = require("../utils/transactionHelper");
 const { mapPayHereStatusCode } = require("./payhereService");
 
@@ -160,19 +163,70 @@ async function applyDiningCallback(original, status) {
   const Model = isOrder ? RestaurantOrder : RestaurantReservation;
   const run = isOrder ? work => mongoose.connection.transaction(work) : runWithOptionalTransaction;
   await withRoomLock(`dining-${isOrder ? "order" : "reservation"}-payment:${id}`, () => run(async session => {
-    const target = await Model.findOneAndUpdate(
-      { _id: id, ...(original.property ? { property: original.property } : {}) },
-      { $inc: { __v: 1 } }, { session, new: true }
-    );
+    let target;
+    if (isOrder) {
+      const existingOrder = await RestaurantOrder.findOne({ _id: id, ...(original.property ? { property: original.property } : {}) }).session(session);
+      if (existingOrder?.diningSession) {
+        await DiningSession.findOneAndUpdate({ _id: existingOrder.diningSession, property: existingOrder.property }, { $inc: { __v: 1 } }, { session });
+      }
+      target = await Model.findOneAndUpdate(
+        { _id: id, ...(original.property ? { property: original.property } : {}) },
+        { $inc: { __v: 1 } }, { session, new: true }
+      );
+    } else {
+      target = await Model.findOneAndUpdate(
+        { _id: id, ...(original.property ? { property: original.property } : {}) },
+        { $inc: { __v: 1 } }, { session, new: true }
+      );
+    }
     const payment = await Payment.findById(original._id).session(session);
     if (!target || !payment || payment.paymentMethod !== "PayHere") fail(404, "Payment target not found");
     const previouslyCollected = collected.includes(payment.paymentStatus);
+    const previousRefund = cents(payment.refundAmount);
     await recordGatewayStatus(payment, status, session);
 
     if (isOrder) {
       if (payment.previousRestaurantOrder && payment.paymentStatus === "completed") {
         await flagPayment(payment, "A superseded PayHere attempt collected funds", session);
         await RestaurantOrder.updateOne({ _id: id }, { paymentReconciliationRequired: true }, { session });
+      } else if (["completed", "partially_refunded", "refunded"].includes(payment.paymentStatus)) {
+        const sessionRow = target.diningSession
+          ? await DiningSession.findOne({ _id: target.diningSession, property: target.property }).session(session)
+          : null;
+        const orders = sessionRow
+          ? await RestaurantOrder.find({ property: target.property, diningSession: sessionRow._id }).sort({ createdAt: 1, _id: 1 }).session(session).lean()
+          : [target.toObject()];
+        const paymentsForBill = await Payment.find({ property: target.property, purpose: "restaurant_order", restaurantOrder: { $in: orders.map(row => row._id) } }).session(session).lean();
+        const balances = orderBalances(orders, paymentsForBill);
+        if (sessionRow) {
+          const fullySettled = balances.every(row => row.balanceDue === 0);
+          if (fullySettled && ["AWAITING_BILL", "AWAITING_PAYMENT"].includes(sessionRow.status)) {
+            sessionRow.status = "SETTLED";
+            sessionRow.auditHistory.push({ action: "SESSION_SETTLED", actor: payment.user, details: { paymentReference: payment.paymentReference } });
+            await sessionRow.save({ session });
+          } else if (!fullySettled && sessionRow.status === "SETTLED") {
+            sessionRow.status = "AWAITING_PAYMENT";
+            sessionRow.auditHistory.push({ action: "SESSION_BALANCE_REOPENED_BY_GATEWAY_REFUND", actor: payment.user, details: { paymentReference: payment.paymentReference } });
+            await sessionRow.save({ session });
+          }
+        }
+        const invoice = sessionRow ? await Invoice.findOne({ property: target.property, diningSession: sessionRow._id }).session(session) : null;
+        if (invoice) {
+          const totalPaid = balances.reduce((sum, row) => sum + row.amountPaid, 0) / 100;
+          invoice.totalPaid = totalPaid;
+          invoice.advancePaid = totalPaid;
+          invoice.balanceDue = Math.max(0, invoice.totalAmount - totalPaid);
+          invoice.paymentStatus = invoice.balanceDue === 0 ? "Paid" : totalPaid > 0 ? "Partial" : "Unpaid";
+          invoice.status = invoice.balanceDue === 0 ? "Paid" : "Issued";
+          if (!previouslyCollected && !invoice.payments.some(row => row.transactionId === payment.paymentReference)) {
+            invoice.payments.push({ paymentDate: payment.paymentDate, amount: payment.amount, paymentMethod: payment.paymentMethod, transactionId: payment.paymentReference });
+          }
+          if (cents(payment.refundAmount) > previousRefund) {
+            const refundReference = payment.refundReference || payment.gatewayTransactionId || `REF-${payment.paymentReference}`;
+            if (!invoice.payments.some(row => row.transactionId === refundReference)) invoice.payments.push({ paymentDate: payment.refundDate || new Date(), amount: -(payment.refundAmount - previousRefund / 100), paymentMethod: "Refund", transactionId: refundReference, notes: payment.refundReason || "PayHere refund confirmed" });
+          }
+          await invoice.save({ session });
+        }
       }
       return;
     }

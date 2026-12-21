@@ -23,6 +23,16 @@ const paymentAuditSchema = new mongoose.Schema({
   }
 }, { _id: false });
 
+const refundHistorySchema = new mongoose.Schema({
+  amount: { type: Number, min: 0, required: true },
+  reason: { type: String, required: true, trim: true },
+  reference: { type: String, trim: true },
+  idempotencyKey: { type: String, required: true },
+  requestFingerprint: { type: String, match: /^[a-f0-9]{64}$/ },
+  refundedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  refundedAt: { type: Date, default: Date.now }
+}, { _id: false });
+
 const paymentSchema = new mongoose.Schema({
   property: {
     type: mongoose.Schema.Types.ObjectId,
@@ -57,9 +67,14 @@ const paymentSchema = new mongoose.Schema({
     index: true
   },
   previousRestaurantOrder: { type: mongoose.Schema.Types.ObjectId, ref: "RestaurantOrder", index: true, sparse: true },
+  diningSession: { type: mongoose.Schema.Types.ObjectId, ref: "DiningSession", index: true },
   reconciliationRequired: { type: Boolean, default: false },
   reconciliationReason: String,
   restaurantOrder: { type: mongoose.Schema.Types.ObjectId, ref: "RestaurantOrder" },
+  restaurantOrderAllocations: [{
+    restaurantOrder: { type: mongoose.Schema.Types.ObjectId, ref: "RestaurantOrder", required: true },
+    amount: { type: Number, min: 0, required: true }
+  }],
   restaurant: { type: mongoose.Schema.Types.ObjectId, ref: "Restaurant" },
   folioExpense: { type: mongoose.Schema.Types.ObjectId, ref: "GuestExpense", index: true, sparse: true },
   eventBooking: {
@@ -140,6 +155,7 @@ const paymentSchema = new mongoose.Schema({
     sparse: true,
     unique: true
   },
+  idempotencyFingerprint: { type: String, match: /^[a-f0-9]{64}$/ },
   // Refund details
   refundAmount: {
     type: Number,
@@ -160,6 +176,7 @@ const paymentSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: "User"
   },
+  refundHistory: { type: [refundHistorySchema], default: [] },
   paymentDate: {
     type: Date,
     default: Date.now
@@ -206,7 +223,7 @@ paymentSchema.index({ property: 1, paymentStatus: 1, refundDate: -1 });
 paymentSchema.index({ property: 1, purpose: 1, paymentStatus: 1 });
 paymentSchema.index({ user: 1, paymentDate: -1 });
 
-paymentSchema.index({ restaurantOrder: 1 }, { unique: true, sparse: true });
+paymentSchema.index({ property: 1, restaurantOrder: 1, paymentDate: 1 });
 paymentSchema.index({ property: 1, restaurant: 1, purpose: 1, paymentDate: -1 });
 paymentSchema.index({ property: 1, transactionId: 1 }, {
   unique: true,

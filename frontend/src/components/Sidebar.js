@@ -1,6 +1,6 @@
 // frontend/src/components/Sidebar.js
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, matchPath, useLocation } from 'react-router-dom';
 import { 
   FaHome, 
   FaUser, 
@@ -54,7 +54,7 @@ const Sidebar = ({ isOpen, onClose }) => {
     setCollapsedSections((current) => {
       const next = { ...current };
       departmentSections.forEach((section) => {
-        if (section.items.some((item) => isActivePath(location.pathname, item.path))) next[section.title] = false;
+        if (section.items.some((item) => matchesSidebarItem(location.pathname, item))) next[section.title] = false;
       });
       return next;
     });
@@ -106,8 +106,8 @@ const Sidebar = ({ isOpen, onClose }) => {
           items: [
             { path: '/admin/finance', icon: <FaChartPie />, label: 'Financial Dashboard', allowed: ROUTE_ROLES.financialDashboard },
             { path: '/admin/payments', icon: <FaCreditCard />, label: 'Payment Transactions', allowed: ROUTE_ROLES.payments },
-            { path: '/invoices', icon: <FaFileInvoiceDollar />, label: 'Invoices & Billing', allowed: ROUTE_ROLES.invoices },
-            { path: '/expenses', icon: <FaReceipt />, label: 'Guest Expenses', allowed: ROUTE_ROLES.expenses }
+            { path: '/invoices', activePaths: ['/invoices', '/invoices/:id'], icon: <FaFileInvoiceDollar />, label: 'Invoices & Billing', allowed: ROUTE_ROLES.invoices },
+            { path: '/expenses', activePaths: ['/expenses', '/expenses/new', '/expenses/:id/edit'], icon: <FaReceipt />, label: 'Guest Expenses', allowed: ROUTE_ROLES.expenses }
           ]
         },
         {
@@ -133,7 +133,7 @@ const Sidebar = ({ isOpen, onClose }) => {
         {
           title: 'Administration',
           items: [
-            { path: '/travel-agents', icon: <FaPlane />, label: 'Travel Partners', allowed: ROUTE_ROLES.travelAgents },
+            { path: '/travel-agents', activePaths: ['/travel-agents', '/travel-agents/new', '/travel-agents/:id/edit'], icon: <FaPlane />, label: 'Travel Partners', allowed: ROUTE_ROLES.travelAgents },
             { path: '/travel-agents/commissions', icon: <FaChartPie />, label: 'Partner Commissions', allowed: ROUTE_ROLES.travelAgents }
           ]
         },
@@ -145,12 +145,8 @@ const Sidebar = ({ isOpen, onClose }) => {
         }
       ];
 
-  const isActive = (path) => {
-    if (path === '/travel-agents') return location.pathname === path;
-    if (path === '/admin-dashboard' && location.pathname === '/dashboard') return true;
-    if (['/rooms', '/admin/restaurants', '/admin/events'].includes(path) && location.pathname.endsWith('/dashboard')) return false;
-    return location.pathname === path || (path !== '/' && location.pathname.startsWith(path + '/'));
-  };
+  const isActive = (item) => matchesSidebarItem(location.pathname, item)
+    || (item.path === '/admin-dashboard' && location.pathname === '/dashboard');
 
   const getUserInitials = () => {
     if (!user?.name) return 'ST';
@@ -209,7 +205,8 @@ const Sidebar = ({ isOpen, onClose }) => {
                   <Link
                     key={item.path}
                     to={item.path}
-                    className={`sidebar-link ${isActive(item.path) ? 'active' : ''}`}
+                    className={`sidebar-link ${isActive(item) ? 'active' : ''}`}
+                    aria-current={isActive(item) ? 'page' : undefined}
                     onClick={handleNavClick}
                     title={item.label}
                   >
@@ -254,8 +251,9 @@ const Sidebar = ({ isOpen, onClose }) => {
   );
 };
 
-function isActivePath(pathname, path) {
-  return pathname === path || pathname.startsWith(`${path}/`);
+function matchesSidebarItem(pathname, item) {
+  const patterns = item.activePaths || [item.path];
+  return patterns.some((path) => Boolean(matchPath({ path, end: true, caseSensitive: false }, pathname)));
 }
 
 export default Sidebar;

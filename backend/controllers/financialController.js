@@ -616,7 +616,7 @@ exports.getExpense = async (req, res) => {
 exports.createExpense = async (req, res) => {
   try {
     if (!req.propertyId) return res.status(400).json({ error: "Select a property before recording an expense" });
-    const { title, description, category, department, quantity = 1, unitCost, currency, expenseDate, supplier, receiptReference, notes, relatedEntityType, relatedEntity } = req.body;
+    const { title, description, category, department, restaurant, sourceClassification, quantity = 1, unitCost, currency, expenseDate, supplier, receiptReference, notes, relatedEntityType, relatedEntity } = req.body;
     const qty = Number(quantity);
     const cost = Number(unitCost);
     if (typeof title !== "string" || !title.trim() || typeof category !== "string" || typeof department !== "string" || !Number.isFinite(qty) || qty <= 0 ||
@@ -627,8 +627,12 @@ exports.createExpense = async (req, res) => {
     if (currency && (typeof currency !== "string" || currency.toUpperCase() !== propertyCurrency)) {
       return res.status(400).json({ error: `Expense currency must match the property currency (${propertyCurrency})` });
     }
+    if (restaurant && !(await require("../models/Restaurant").exists({ _id: restaurant, property: req.propertyId }))) {
+      return res.status(400).json({ error: "Restaurant must belong to the selected property" });
+    }
     const expense = await FinancialExpense.create({
       property: req.propertyId, title, description, category, department, quantity: qty, unitCost: cost,
+      restaurant, sourceClassification,
       currency: propertyCurrency, expenseDate: expenseDate || new Date(),
       supplier, receiptReference, notes, relatedEntityType, relatedEntity, recordedBy: req.user.id,
       auditHistory: [{ action: "EXPENSE_RECORDED", performedBy: req.user.id }]
@@ -646,7 +650,7 @@ exports.updateExpense = async (req, res) => {
     const expense = await FinancialExpense.findOne(buildPropertyFilter(req, { _id: req.params.id }));
     if (!expense) return res.status(404).json({ error: "Expense not found" });
     if (expense.paymentStatus === "Paid") return res.status(409).json({ error: "Paid expenses are locked" });
-    const allowed = ["title", "description", "category", "department", "quantity", "unitCost", "expenseDate", "supplier", "receiptReference", "notes", "relatedEntityType", "relatedEntity"];
+    const allowed = ["title", "description", "category", "department", "restaurant", "sourceClassification", "quantity", "unitCost", "expenseDate", "supplier", "receiptReference", "notes", "relatedEntityType", "relatedEntity"];
     const changes = {};
     const updates = {};
     for (const field of allowed) {
@@ -661,6 +665,8 @@ exports.updateExpense = async (req, res) => {
     if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitCost) || unitCost < 0) {
       return res.status(400).json({ error: "Quantity and unit cost must be valid positive amounts" });
     }
+    const restaurantId = updates.restaurant ?? expense.restaurant;
+    if (restaurantId && !(await require("../models/Restaurant").exists({ _id: restaurantId, property: req.propertyId }))) return res.status(400).json({ error: "Restaurant must belong to the selected property" });
     updates.amount = roundMoney(quantity * unitCost);
     const updatedExpense = await FinancialExpense.findOneAndUpdate(
       buildPropertyFilter(req, { _id: req.params.id, paymentStatus: "Pending", __v: expense.__v }),

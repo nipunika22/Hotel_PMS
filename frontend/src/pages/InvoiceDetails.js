@@ -102,6 +102,69 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
     window.print();
   };
 
+  const handleDownloadPdf = () => {
+    const { jsPDF } = require('jspdf');
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    const left = 44;
+    const right = 551;
+    let y = 52;
+    const write = (value, options = {}) => {
+      const text = String(value ?? '');
+      const lines = doc.splitTextToSize(text, options.width || right - left);
+      doc.setFont('helvetica', options.bold ? 'bold' : 'normal');
+      doc.setFontSize(options.size || 10);
+      doc.text(lines, options.x || left, y);
+      y += lines.length * (options.leading || 14);
+    };
+    const ensureSpace = height => {
+      if (y + height > 790) { doc.addPage(); y = 48; }
+    };
+    const currency = invoice.diningSnapshot?.currency || 'LKR';
+    const amount = value => `${currency} ${Number(value || 0).toFixed(2)}`;
+    write(invoice.diningSnapshot ? 'DINING INVOICE' : 'INVOICE', { bold: true, size: 18, leading: 25 });
+    write(invoice.diningSnapshot?.restaurantName || invoice.property?.name || 'Hotel invoice', { bold: true, size: 12, leading: 19 });
+    write(`Invoice ${invoice.invoiceNumber || invoice._id}  |  Date ${new Date(invoice.invoiceDate).toLocaleDateString()}`);
+    write(`Guest: ${invoice.diningSnapshot?.guestName || invoice.billingAddress?.name || invoice.guest?.name || 'Guest'}`);
+    if (invoice.diningSnapshot?.guestEmail) write(`Email: ${invoice.diningSnapshot.guestEmail}`);
+    if (invoice.diningSnapshot?.guestPhone) write(`Phone: ${invoice.diningSnapshot.guestPhone}`);
+    if (invoice.diningSnapshot?.sessionReference) write(`Dining session: ${invoice.diningSnapshot.sessionReference}`);
+    y += 12;
+    if (invoice.diningSnapshot?.orders?.length) {
+      write('DINING CHARGES', { bold: true, size: 11, leading: 18 });
+      invoice.diningSnapshot.orders.forEach(order => {
+        ensureSpace(34);
+        write(order.orderNumber, { bold: true });
+        (order.items || []).forEach(item => {
+          ensureSpace(42);
+          write(`${item.quantity} x ${item.name}  -  ${amount(item.amount ?? item.unitPrice * item.quantity)}`, { x: left + 8, width: right - left - 8 });
+          if (item.specialInstructions) write(`Note: ${item.specialInstructions}`, { x: left + 16, width: right - left - 16, size: 9 });
+        });
+      });
+    } else {
+      write(`Subtotal: ${amount(invoice.subtotal)}`);
+      write(`Room charges: ${amount(invoice.roomCharges)}`);
+      write(`Other charges: ${amount(invoice.totalExtraExpenses)}`);
+    }
+    y += 10;
+    doc.setDrawColor(165);
+    doc.line(left, y, right, y);
+    y += 20;
+    write(`Invoice total: ${amount(invoice.totalAmount)}`, { bold: true, size: 11, leading: 18 });
+    write(`Payments recorded: ${amount(invoice.totalPaid ?? invoice.advancePaid)}`);
+    write(`Balance due: ${amount(Math.max(0, Number(invoice.totalAmount || 0) - Number(invoice.totalPaid ?? invoice.advancePaid ?? 0)))}`, { bold: true });
+    if (invoice.payments?.length) {
+      y += 10;
+      ensureSpace(35);
+      write('PAYMENT HISTORY', { bold: true, size: 11, leading: 18 });
+      invoice.payments.forEach(payment => {
+        ensureSpace(25);
+        write(`${new Date(payment.paymentDate).toLocaleDateString()}  |  ${payment.paymentMethod || 'Payment'}  |  ${amount(payment.amount)}${payment.transactionId ? `  |  ${payment.transactionId}` : ''}`, { size: 9 });
+      });
+    }
+    const safeName = String(invoice.invoiceNumber || invoice._id || 'invoice').replace(/[^a-z0-9-_]/gi, '-');
+    doc.save(`${safeName}.pdf`);
+  };
+
   const getStatusBadge = (status) => {
     const classes = {
       'Draft': 'badge-secondary',
@@ -124,18 +187,21 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
   }
 
   const balanceDue = Math.max(0, Number(invoice.totalAmount || 0) - Number(invoice.totalPaid ?? invoice.advancePaid ?? 0));
+  const formatInvoiceMoney = value => invoice.diningSnapshot?.currency
+    ? new Intl.NumberFormat(undefined, { style: 'currency', currency: invoice.diningSnapshot.currency }).format(Number(value || 0))
+    : formatLkr(value);
 
   return (
     <div className="invoice-details-page">
       <div className="topbar invoice-detail-toolbar no-print">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+        <div className="invoice-toolbar-back">
           <button onClick={() => navigate('/invoices')} className="btn btn-outline">
             <FaArrowLeft /> Back
           </button>
           <h1 className="topbar-title">Invoice Details</h1>
         </div>
         <div className="topbar-actions">
-          {!eventInvoice && balanceDue > 0 && invoice.paymentStatus !== 'Refunded' && (
+          {!eventInvoice && !invoice.diningSession && balanceDue > 0 && invoice.paymentStatus !== 'Refunded' && (
             <button onClick={openPaymentForm} className="btn btn-success">
               <FaMoneyBillWave /> Record Balance Payment
             </button>
@@ -143,8 +209,8 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
           <button onClick={handlePrint} className="btn btn-primary">
             <FaPrint /> Print
           </button>
-          <button onClick={handlePrint} className="btn btn-outline">
-            <FaDownload /> Save as PDF
+          <button onClick={handleDownloadPdf} className="btn btn-outline">
+            <FaDownload /> Download PDF
           </button>
         </div>
       </div>
@@ -158,33 +224,24 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
             onClick={(event) => {
               if (event.target === event.currentTarget) closePaymentForm();
             }}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 1000,
-              background: 'rgba(15, 23, 42, 0.55)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '1rem'
-            }}
           >
             <div className="card invoice-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="balance-payment-title">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-                <h3 id="balance-payment-title" style={{ margin: 0 }}>Record Balance Payment</h3>
-                <button type="button" className="btn btn-outline" onClick={closePaymentForm} disabled={submittingPayment} aria-label="Close payment dialog">
+              <div className="invoice-payment-dialog-header">
+                <h3 id="balance-payment-title">Record Balance Payment</h3>
+                <button type="button" className="btn btn-outline" onClick={closePaymentForm} disabled={submittingPayment} aria-label="Close payment dialog" autoFocus>
                   <FaTimes />
                 </button>
               </div>
               <form onSubmit={handlePayment}>
                 <div className="invoice-payment-balance">
                   <strong>Current Outstanding Balance</strong>
-                  <strong>{formatLkr(balanceDue)}</strong>
+                  <strong>{formatInvoiceMoney(balanceDue)}</strong>
                 </div>
               <div className="form-grid">
                 <div className="form-group">
-                  <label className="form-label required">Amount (LKR)</label>
+                  <label className="form-label required" htmlFor="invoice-payment-amount">Amount (LKR)</label>
                   <input
+                    id="invoice-payment-amount"
                     type="number"
                     className="form-control"
                     value={paymentData.amount}
@@ -194,11 +251,10 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
                     step="0.01"
                     required
                   />
-                  <div className="form-help">Maximum: {formatLkr(balanceDue)}</div>
+                  <div className="form-help">Maximum: {formatInvoiceMoney(balanceDue)}</div>
                   <button
                     type="button"
-                    className="btn btn-outline"
-                    style={{ marginTop: '0.5rem' }}
+                    className="btn btn-outline invoice-pay-full-balance"
                     onClick={() => setPaymentData({ ...paymentData, amount: balanceDue })}
                   >
                     Pay Full Balance
@@ -206,8 +262,9 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label required">Payment Method</label>
+                  <label className="form-label required" htmlFor="invoice-payment-method">Payment Method</label>
                   <select
+                    id="invoice-payment-method"
                     className="form-control"
                     value={paymentData.paymentMethod}
                     onChange={(e) => setPaymentData({ ...paymentData, paymentMethod: e.target.value })}
@@ -220,8 +277,9 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Transaction Reference</label>
+                  <label className="form-label" htmlFor="invoice-payment-reference">Transaction Reference</label>
                   <input
+                    id="invoice-payment-reference"
                     type="text"
                     className="form-control"
                     value={paymentData.transactionReference}
@@ -231,8 +289,9 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
                 </div>
 
                 <div className="form-group full-width">
-                  <label className="form-label">Notes</label>
+                  <label className="form-label" htmlFor="invoice-payment-notes">Notes</label>
                   <textarea
+                    id="invoice-payment-notes"
                     className="form-control"
                     value={paymentData.notes}
                     onChange={(e) => setPaymentData({ ...paymentData, notes: e.target.value })}
@@ -262,7 +321,7 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
               <div className="invoice-document-header-row">
                 <div className="invoice-hotel-brand">
                   {invoice.eventSnapshot.propertyLogo
-                    ? <img src={invoice.eventSnapshot.propertyLogo} alt="" style={{ width: 52, height: 52, objectFit: 'contain' }} />
+                    ? <img className="invoice-property-logo" src={invoice.eventSnapshot.propertyLogo} alt="" />
                     : <span className="invoice-brand-mark"><FaFileInvoiceDollar aria-hidden="true" /></span>}
                   <div>
                     <h1>{invoice.eventSnapshot.propertyName || 'HotelPMS'}</h1>
@@ -297,12 +356,12 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
             <div className="invoice-party-card">
               <h3>Bill To</h3>
               <div>
-                <strong>{invoice.eventSnapshot?.customerName || `${invoice.guest?.firstName || ''} ${invoice.guest?.lastName || ''}`.trim()}</strong><br />
+                <strong>{invoice.diningSnapshot?.guestName || invoice.eventSnapshot?.customerName || `${invoice.guest?.firstName || ''} ${invoice.guest?.lastName || ''}`.trim() || invoice.billingAddress?.name}</strong><br />
                 {invoice.billingAddress?.name && invoice.billingAddress.name !== `${invoice.guest?.firstName} ${invoice.guest?.lastName}` && (
                   <>{invoice.billingAddress.name}<br /></>
                 )}
-                {invoice.eventSnapshot?.email || invoice.guest?.email}<br />
-                {invoice.eventSnapshot?.phone || invoice.guest?.phone}<br />
+                {invoice.diningSnapshot?.guestEmail || invoice.eventSnapshot?.email || invoice.guest?.email}<br />
+                {invoice.diningSnapshot?.guestPhone || invoice.eventSnapshot?.phone || invoice.guest?.phone}<br />
                 {invoice.billingAddress?.street && (
                   <>
                     {invoice.billingAddress.street}<br />
@@ -313,9 +372,11 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
             </div>
 
             <div className="invoice-party-card">
-              <h3>{invoice.eventSnapshot ? 'Event Details' : 'Reservation Details'}</h3>
+              <h3>{invoice.diningSnapshot ? 'Dining Details' : invoice.eventSnapshot ? 'Event Details' : 'Reservation Details'}</h3>
               <div>
-                {invoice.eventSnapshot ? (
+                {invoice.diningSnapshot ? (
+                  <><strong>Session:</strong> {invoice.diningSnapshot.sessionReference}<br /><strong>Restaurant:</strong> {invoice.diningSnapshot.restaurantName}<br /><strong>Currency:</strong> {invoice.diningSnapshot.currency}</>
+                ) : invoice.eventSnapshot ? (
                   <>
                     <strong>Booking #:</strong> {invoice.eventSnapshot.confirmationNumber}<br />
                     <strong>Event:</strong> {invoice.eventSnapshot.eventType}<br />
@@ -342,31 +403,33 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
 
           {/* Room Charges */}
           <div className="invoice-detail-section">
-            <h3>{invoice.eventSnapshot ? 'Event Charges' : 'Room Charges'}</h3>
+            <h3>{invoice.diningSnapshot ? 'Dining Charges' : invoice.eventSnapshot ? 'Event Charges' : 'Room Charges'}</h3>
             <div className="table-container">
               <table className="table invoice-breakdown-table">
                 <thead>
                   <tr>
                     <th>Description</th>
-                    <th style={{ textAlign: 'right' }}>{invoice.eventSnapshot ? 'Quantity' : 'Nights'}</th>
-                    <th style={{ textAlign: 'right' }}>Rate</th>
-                    <th style={{ textAlign: 'right' }}>Amount</th>
+                    <th className="invoice-money">{invoice.eventSnapshot ? 'Quantity' : 'Nights'}</th>
+                    <th className="invoice-money">Rate</th>
+                    <th className="invoice-money">Amount</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {invoice.eventSnapshot ? (
+                  {invoice.diningSnapshot ? (
+                    (invoice.diningSnapshot.orders || []).flatMap(order => (order.items || []).map((item, index) => <tr key={`${order.orderNumber}-${index}`}><td>{order.orderNumber} · {item.name}{item.specialInstructions ? ` — ${item.specialInstructions}` : ''}</td><td className="invoice-money">{item.quantity}</td><td className="invoice-money">{formatInvoiceMoney(item.unitPrice)}</td><td className="invoice-money">{formatInvoiceMoney(item.amount)}</td></tr>))
+                  ) : invoice.eventSnapshot ? (
                     <>
-                      <tr><td>Venue rental — {invoice.eventSnapshot.venueName}</td><td style={{ textAlign: 'right' }}>1</td><td className="invoice-money">{formatLkr(invoice.eventSnapshot.venueRentalFee)}</td><td className="invoice-money">{formatLkr(invoice.eventSnapshot.venueRentalFee)}</td></tr>
-                      <tr><td>{invoice.eventSnapshot.foodPackageName} — {invoice.eventSnapshot.actualGuestCount} guests</td><td style={{ textAlign: 'right' }}>{invoice.eventSnapshot.actualGuestCount}</td><td className="invoice-money">{formatLkr(invoice.eventSnapshot.foodPricePerPerson)}</td><td className="invoice-money">{formatLkr(invoice.eventSnapshot.foodCost)}</td></tr>
-                      {(invoice.eventSnapshot.additionalServices || []).map((item, index) => <tr key={`service-${index}`}><td>Additional service: {item.description}</td><td style={{ textAlign: 'right' }}>{item.quantity || 1}</td><td className="invoice-money">{formatLkr(item.unitPrice ?? item.amount)}</td><td className="invoice-money">{formatLkr(item.amount)}</td></tr>)}
-                      {(invoice.eventSnapshot.additionalExpenses || []).map((item, index) => <tr key={`expense-${index}`}><td>Additional expense: {item.description}</td><td style={{ textAlign: 'right' }}>{item.quantity || 1}</td><td className="invoice-money">{formatLkr(item.unitPrice ?? item.amount)}</td><td className="invoice-money">{formatLkr(item.amount)}</td></tr>)}
+                      <tr><td>Venue rental — {invoice.eventSnapshot.venueName}</td><td className="invoice-money">1</td><td className="invoice-money">{formatInvoiceMoney(invoice.eventSnapshot.venueRentalFee)}</td><td className="invoice-money">{formatInvoiceMoney(invoice.eventSnapshot.venueRentalFee)}</td></tr>
+                      <tr><td>{invoice.eventSnapshot.foodPackageName} — {invoice.eventSnapshot.actualGuestCount} guests</td><td className="invoice-money">{invoice.eventSnapshot.actualGuestCount}</td><td className="invoice-money">{formatInvoiceMoney(invoice.eventSnapshot.foodPricePerPerson)}</td><td className="invoice-money">{formatInvoiceMoney(invoice.eventSnapshot.foodCost)}</td></tr>
+                      {(invoice.eventSnapshot.additionalServices || []).map((item, index) => <tr key={`service-${index}`}><td>Additional service: {item.description}</td><td className="invoice-money">{item.quantity || 1}</td><td className="invoice-money">{formatInvoiceMoney(item.unitPrice ?? item.amount)}</td><td className="invoice-money">{formatInvoiceMoney(item.amount)}</td></tr>)}
+                      {(invoice.eventSnapshot.additionalExpenses || []).map((item, index) => <tr key={`expense-${index}`}><td>Additional expense: {item.description}</td><td className="invoice-money">{item.quantity || 1}</td><td className="invoice-money">{formatInvoiceMoney(item.unitPrice ?? item.amount)}</td><td className="invoice-money">{formatInvoiceMoney(item.amount)}</td></tr>)}
                     </>
                   ) : (
                     <tr>
                       <td>Room Accommodation</td>
-                      <td style={{ textAlign: 'right' }}>{invoice.numberOfNights}</td>
-                      <td className="invoice-money">{formatLkr(invoice.roomCharges / invoice.numberOfNights)}</td>
-                      <td className="invoice-money"><strong>{formatLkr(invoice.roomCharges)}</strong></td>
+                      <td className="invoice-money">{invoice.numberOfNights}</td>
+                      <td className="invoice-money">{formatInvoiceMoney(invoice.roomCharges / invoice.numberOfNights)}</td>
+                      <td className="invoice-money"><strong>{formatInvoiceMoney(invoice.roomCharges)}</strong></td>
                     </tr>
                   )}
                 </tbody>
@@ -375,7 +438,7 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
           </div>
 
           {/* Extra Expenses */}
-          {!invoice.eventSnapshot && invoice.extraExpenses && invoice.extraExpenses.length > 0 && (
+          {!invoice.eventSnapshot && !invoice.diningSnapshot && invoice.extraExpenses && invoice.extraExpenses.length > 0 && (
             <div className="invoice-detail-section">
               <h3>Additional Charges</h3>
               <div className="table-container">
@@ -397,15 +460,15 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
                         <td>{expense.category}</td>
                         <td>{expense.description}</td>
                         <td className="invoice-money">{expense.quantity ?? '—'}</td>
-                        <td className="invoice-money">{expense.unitPrice != null ? formatLkr(expense.unitPrice) : '—'}</td>
-                        <td className="invoice-money">{formatLkr(expense.amount)}</td>
+                        <td className="invoice-money">{expense.unitPrice != null ? formatInvoiceMoney(expense.unitPrice) : '—'}</td>
+                        <td className="invoice-money">{formatInvoiceMoney(expense.amount)}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr style={{ fontWeight: 'bold' }}>
+                    <tr className="invoice-extra-total-row">
                       <td colSpan="5" className="invoice-money">Total Extra Charges:</td>
-                      <td className="invoice-money">{formatLkr(invoice.totalExtraExpenses)}</td>
+                      <td className="invoice-money">{formatInvoiceMoney(invoice.totalExtraExpenses)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -418,50 +481,50 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
             <div className="invoice-totals">
               <div className="invoice-total-row">
                 <span>Subtotal:</span>
-                <span>{formatLkr(invoice.subtotal)}</span>
+                <span>{formatInvoiceMoney(invoice.subtotal)}</span>
               </div>
 
               {invoice.taxAmount > 0 && (
                 <div className="invoice-total-row">
                   <span>Tax ({invoice.taxPercentage}%):</span>
-                  <span>{formatLkr(invoice.taxAmount)}</span>
+                  <span>{formatInvoiceMoney(invoice.taxAmount)}</span>
                 </div>
               )}
 
               {invoice.discountAmount > 0 && (
                 <div className="invoice-total-row is-discount">
                   <span>Discount {invoice.discountReason && `(${invoice.discountReason})`}:</span>
-                  <span>- {formatLkr(invoice.discountAmount)}</span>
+                  <span>- {formatInvoiceMoney(invoice.discountAmount)}</span>
                 </div>
               )}
 
               {invoice.commissionAmount > 0 && (
                 <div className="invoice-total-row is-muted">
                   <span>Agent Commission:</span>
-                  <span>{formatLkr(invoice.commissionAmount)}</span>
+                  <span>{formatInvoiceMoney(invoice.commissionAmount)}</span>
                 </div>
               )}
 
               <div className="invoice-total-row grand-total">
                 <span>Total Amount:</span>
-                <span>{formatLkr(invoice.totalAmount)}</span>
+                <span>{formatInvoiceMoney(invoice.totalAmount)}</span>
               </div>
 
               {invoice.advancePaid > 0 && (
                 <div className="invoice-total-row is-paid">
                   <span>Advance Paid:</span>
-                  <span>{formatLkr(invoice.advancePaid)}</span>
+                  <span>{formatInvoiceMoney(invoice.advancePaid)}</span>
                 </div>
               )}
 
               <div className="invoice-total-row is-paid">
                 <span>Total Paid:</span>
-                <span>{formatLkr(invoice.totalPaid ?? invoice.advancePaid)}</span>
+                <span>{formatInvoiceMoney(invoice.totalPaid ?? invoice.advancePaid)}</span>
               </div>
 
               <div className={`invoice-total-row balance-due${balanceDue > 0 ? ' has-balance' : ''}`}>
                 <span>Balance Due:</span>
-                <span>{formatLkr(balanceDue)}</span>
+                <span>{formatInvoiceMoney(balanceDue)}</span>
               </div>
             </div>
           </div>
@@ -478,7 +541,7 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
                       <th>Method</th>
                       <th>Transaction ID</th>
                       <th>Notes</th>
-                      <th style={{ textAlign: 'right' }}>Amount</th>
+                      <th className="invoice-money">Amount</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -488,7 +551,7 @@ const InvoiceDetails = ({ eventInvoice = false }) => {
                         <td>{payment.paymentMethod}</td>
                         <td>{payment.transactionId || '-'}</td>
                         <td>{payment.notes || '-'}</td>
-                        <td className="invoice-money"><strong>{formatLkr(payment.amount)}</strong></td>
+                        <td className="invoice-money"><strong>{formatInvoiceMoney(payment.amount)}</strong></td>
                       </tr>
                     ))}
                   </tbody>

@@ -1647,6 +1647,21 @@
   }
 }
 
+@media (max-width: 760px) {
+  .rest-admin-section-heading { align-items: flex-start; flex-wrap: wrap; }
+  .rest-reservation-filters { align-items: stretch; }
+  .rest-reservation-filters > .rest-form-input,.rest-reservation-filters > .rest-form-select { flex: 1 1 160px; width: auto; }
+  .rest-reservation-search { flex-basis: 100%; }
+  .rest-admin-wrap .rest-pms-table { min-width: 730px; }
+}
+
+@media (max-width: 480px) {
+  .rest-admin-section-heading > .rest-btn-primary { width: 100%; }
+  .rest-reservation-filters > .rest-form-input,.rest-reservation-filters > .rest-form-select { flex-basis: 100%; }
+  .rest-reservation-search { flex-wrap: wrap; }
+  .rest-reservation-search .rest-btn-primary { width: 100%; }
+}
+
 .rest-offer-card-price-block {
   display: flex;
   flex-direction: column;
@@ -1931,6 +1946,121 @@
   .rest-res-experience-summary {
     padding: 0.85rem;
   }
+}
+
+/* Staff administration refinements: retain the hospitality palette while
+   giving reservation, restaurant, menu, buffet and offer controls one rhythm. */
+.rest-admin-wrap {
+  width: min(100%, 1440px);
+  padding: clamp(1rem, 2.6vw, 2rem);
+  color: var(--admin-ink, var(--c-text-primary, #1c2421));
+}
+
+.rest-admin-header { align-items: flex-end; margin-bottom: 1.25rem; }
+.rest-admin-page-title { color: var(--admin-forest-deep, var(--c-forest-deep, #162e24)); font-size: clamp(1.45rem, 2.6vw, 1.9rem); font-weight: 680; letter-spacing: -.035em; line-height: 1.2; }
+.rest-admin-page-subtitle { max-width: 68ch; color: var(--admin-muted, var(--c-text-muted, #74807b)); font-size: .88rem; line-height: 1.55; }
+.rest-admin-header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.rest-admin-header-actions select { min-width: min(220px, 100%); }
+.rest-admin-directory { margin-bottom: 1rem; padding: 1rem; }
+.rest-admin-directory h2 { color: var(--admin-forest-deep, #102c23); font-size: 1.05rem; }
+.rest-admin-tabs { gap: .3rem; margin: 0 0 1.15rem; padding: 0 .1rem; border-bottom: 1px solid var(--admin-line, var(--c-border-light)); scrollbar-width: thin; }
+.rest-admin-tab-btn { min-height: 46px; padding: .72rem .95rem; border-bottom-width: 3px; font-size: .84rem; }
+.rest-admin-tab-btn:focus-visible,
+.rest-admin-wrap :is(button, a, input, select, textarea):focus-visible,
+.rest-modal-backdrop :is(button, a, input, select, textarea):focus-visible { outline: 3px solid rgba(182, 140, 72, .5); outline-offset: 2px; }
+.rest-admin-wrap .rest-form-label { margin-bottom: .35rem; font-size: .74rem; letter-spacing: .035em; }
+.rest-admin-wrap :is(.rest-form-input, .rest-form-select, .rest-form-textarea) { min-height: 42px; padding: .58rem .72rem; border-color: var(--admin-line, #dce4de); border-radius: 8px; background: var(--admin-paper, #fff); font-size: .88rem; }
+.rest-admin-wrap .rest-form-textarea { min-height: 90px; resize: vertical; }
+.rest-admin-wrap :is(input[type="checkbox"], input[type="radio"]) { width: 1rem; height: 1rem; flex: 0 0 auto; accent-color: var(--admin-forest, #173d31); }
+.rest-admin-wrap .rest-pms-table { min-width: 760px; font-size: .83rem; }
+.rest-admin-wrap .rest-pms-table th { padding: .76rem .85rem; color: var(--admin-muted, #6c7c73); font-size: .67rem; letter-spacing: .07em; }
+.rest-admin-wrap .rest-pms-table td { padding: .72rem .85rem; color: var(--admin-ink, #1b2b25); line-height: 1.45; overflow-wrap: anywhere; }
+.rest-admin-wrap .rest-pms-table tbody tr:nth-child(even) { background: #fbfcfb; }
+.rest-admin-wrap .rest-pms-table tbody tr:hover td { background: #f4f8f4; }
+.rest-admin-wrap .rest-admin-table-container { max-width: 100%; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.rest-admin-wrap .rest-pms-table :is(td, th) { vertical-align: middle; }
+.rest-admin-wrap .rest-admin-table-container .btn { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; }
+.rest-admin-wrap .rest-status-badge { letter-spacing: .025em; }
+.rest-admin-wrap .rest-status-badge.pending,
+.rest-admin-wrap .rest-status-badge.reserved { background: #fff5df; color: #805a14; }
+.rest-admin-wrap .rest-status-badge.no_show,
+.rest-admin-wrap .rest-status-badge.cancelled,
+.rest-admin-wrap .rest-status-badge.unavailable { background: #fcebea; color: #a3362d; }
+.rest-admin-wrap .rest-status-badge.cleaning { background: #eaf0fb; color: #34598c; }
+.rest-admin-wrap .rest-admin-stats-grid { gap: .8rem; margin-bottom: 1.25rem; }
+.rest-admin-wrap .rest-stat-card { min-width: 0; min-height: 92px; padding: 1rem; border-radius: 12px; }
+.rest-admin-wrap .rest-stat-val { font-size: clamp(1.25rem, 2vw, 1.6rem); overflow-wrap: anywhere; }
+.rest-admin-wrap .rest-stat-lbl { font-size: .7rem; line-height: 1.4; }
+.rest-admin-wrap .rest-res-modal-panel { max-height: calc(100dvh - 2rem); overflow: auto; border: 1px solid var(--admin-line, #e2e9e4); border-radius: 14px; }
+.rest-admin-wrap .rest-res-modal-header { padding: 1.2rem 1.4rem; }
+.rest-admin-wrap .rest-res-modal-body { padding: 1.25rem 1.4rem; }
+.rest-admin-wrap .rest-modal-close-btn { min-width: 40px; min-height: 40px; }
+.rest-admin-wrap .rest-admin-restaurant-card { border-radius: 13px; box-shadow: 0 4px 16px rgba(23, 61, 49, .05); }
+.rest-admin-wrap .rest-admin-restaurant-card:hover { border-color: #c4d5c8; box-shadow: 0 10px 24px rgba(23, 61, 49, .09); }
+.rest-admin-wrap .rest-admin-restaurant-actions button { min-height: 40px; border-radius: 8px; }
+.rest-admin-section-title { margin: 0; color: var(--admin-forest-deep, var(--c-forest-deep, #102c23)); font-size: 1.08rem; font-weight: 680; }
+.rest-admin-section-heading { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin: 0 0 1rem; }
+.rest-admin-muted { color: var(--admin-muted, var(--c-text-muted, #74807b)); font-size: .75rem; line-height: 1.45; overflow-wrap: anywhere; }
+.rest-admin-wrap .rest-stat-icon-wrap.is-success { background: var(--color-success-light, #dcfce7); color: var(--color-success-dark, #15803d); }
+.rest-admin-wrap .rest-stat-icon-wrap.is-warning { background: var(--color-warning-light, #fef3c7); color: var(--color-warning-dark, #b45309); }
+.rest-reservation-category { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
+.rest-reservation-filters { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; margin-bottom: 1rem; padding: .75rem; border: 1px solid var(--admin-line, #e2e9e4); border-radius: 10px; background: var(--admin-paper, #fff); }
+.rest-reservation-filters > .rest-form-input,.rest-reservation-filters > .rest-form-select { width: auto; min-width: 145px; }
+.rest-reservation-search { display: flex; align-items: center; flex: 1 1 260px; min-width: min(100%, 220px); gap: .45rem; }
+.rest-reservation-search .rest-form-input { min-width: 0; }
+.rest-reservation-search .rest-btn-primary { min-height: 42px; padding: .55rem .85rem; }
+.rest-reservation-empty { padding: 2.5rem 1rem; color: var(--admin-muted, #6c7c73); text-align: center; }
+.rest-reservation-customer { color: var(--admin-forest-deep, #102c23); font-weight: 680; overflow-wrap: anywhere; }
+.rest-reservation-time { color: var(--admin-brass, #9c7537); white-space: nowrap; }
+.rest-reservation-offer { color: var(--admin-forest, #315d43); font-weight: 650; overflow-wrap: anywhere; }
+.rest-reservation-room { margin-top: .25rem; color: var(--color-info-dark, #1d4ed8); font-size: .74rem; font-weight: 650; }
+.rest-reservation-payment { margin-top: .35rem; color: var(--admin-muted, #6c7c73); font-size: .75rem; line-height: 1.45; }
+.rest-folio-posted { color: var(--color-success-dark, #15803d); font-size: .77rem; font-weight: 650; }
+.rest-reservation-unavailable { color: var(--color-danger-dark, #b91c1c); font-size: .73rem; font-weight: 650; }
+.rest-reservation-row-actions { display: flex; flex-wrap: wrap; gap: .35rem; min-width: 170px; }
+.rest-row-action { min-height: 34px; padding: .4rem .6rem; border: 1px solid transparent; border-radius: 7px; background: #f1f5f9; color: #334155; cursor: pointer; font: inherit; font-size: .72rem; font-weight: 650; }
+.rest-row-action.is-arrival { border-color: #d1e3fb; background: var(--color-info-light, #dbeafe); color: var(--color-info-dark, #1d4ed8); }
+.rest-row-action.is-complete { border-color: #cce5d2; background: var(--color-success-light, #dcfce7); color: var(--color-success-dark, #15803d); }
+.rest-row-action.is-danger { border-color: #f3d2cf; background: var(--color-danger-light, #fee2e2); color: var(--color-danger-dark, #b91c1c); }
+.rest-row-action:hover { filter: saturate(1.15); }
+.rest-admin-wrap .rest-table-status-select { min-height: 36px; padding: .4rem .55rem; border: 1px solid var(--admin-line, #dce4de); border-radius: 7px; background: #fff; color: var(--admin-ink, #1b2b25); font: inherit; font-size: .76rem; }
+.rest-admin-wrap .rest-menu-availability { min-height: 34px; padding: .4rem .7rem; border: 1px solid transparent; border-radius: 999px; cursor: pointer; font: inherit; font-size: .75rem; font-weight: 700; }
+.rest-admin-wrap .rest-menu-availability.is-available { border-color: #cce5d2; background: var(--color-success-light, #dcfce7); color: var(--color-success-dark, #15803d); }
+.rest-admin-wrap .rest-menu-availability.is-unavailable { border-color: #f3d2cf; background: var(--color-danger-light, #fee2e2); color: var(--color-danger-dark, #b91c1c); }
+.rest-admin-wrap .rest-tag-pill { display: inline-flex; margin: .1rem .3rem .1rem 0; }
+.rest-admin-wrap .btn { min-height: 39px; display: inline-flex; align-items: center; justify-content: center; gap: .42rem; }
+.rest-admin-folio-dialog,.rest-admin-table-dialog { max-width: 500px; }
+.rest-admin-dialog-title { margin: 0; color: var(--text-inverse, #fff); font-size: 1.05rem; }
+.rest-admin-dialog-subtitle { margin: .25rem 0 0; color: rgba(253,252,247,.82); font-size: .82rem; }
+.rest-folio-summary { margin-bottom: 1rem; padding: .9rem; border: 1px solid var(--admin-line, #e2e9e4); border-radius: 9px; background: var(--color-bg-secondary, #f1f5f9); font-size: .84rem; line-height: 1.55; }
+.rest-modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.rest-admin-wrap .rest-modal-cancel { color: var(--admin-forest-deep, #102c23); border-color: var(--admin-line, #dce4de); }
+.rest-admin-folio-dialog .rest-res-modal-header h3,.rest-admin-table-dialog .rest-res-modal-header h3 { margin: 0; color: var(--text-inverse, #fff); }
+.rest-admin-wrap .rest-res-modal-panel form { min-width: 0; }
+.rest-admin-wrap .rest-res-modal-panel .rest-form-group small { display: block; margin-top: .35rem; color: var(--admin-muted, #6c7c73); font-size: .75rem; line-height: 1.45; }
+
+@media (max-width: 900px) {
+  .rest-admin-wrap .rest-admin-header { align-items: flex-start; }
+  .rest-admin-header-actions { width: 100%; }
+  .rest-admin-wrap .rest-admin-header-actions select { flex: 1 1 180px; }
+  .rest-admin-wrap .rest-admin-table-container { width: 100%; }
+}
+
+@media (max-width: 640px) {
+  .rest-admin-wrap { width: 100%; min-width: 0; padding: .9rem; }
+  .rest-admin-wrap .rest-admin-header { align-items: stretch; }
+  .rest-admin-header-actions { align-items: stretch; }
+  .rest-admin-header-actions > * { flex: 1 1 100%; }
+  .rest-admin-wrap .rest-admin-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rest-admin-wrap .rest-stat-card { align-items: flex-start; gap: .65rem; padding: .75rem; }
+  .rest-admin-wrap .rest-stat-icon-wrap { width: 38px; height: 38px; font-size: 1rem; }
+  .rest-admin-tabs { max-width: 100%; }
+  .rest-admin-tab-btn { padding-inline: .72rem; }
+  .rest-admin-wrap .rest-res-modal-body { padding: 1rem; }
+}
+
+@media (max-width: 380px) {
+  .rest-admin-wrap .rest-admin-stats-grid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

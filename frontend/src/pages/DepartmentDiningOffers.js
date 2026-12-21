@@ -297,9 +297,9 @@ export default function DepartmentDiningOffers() {
         </nav>}
       </section>
 
-      {form && <div className="department-offers-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setForm(null); }}>
-        <form className="department-offers-form" onSubmit={save} aria-labelledby="dining-offer-form-title">
-          <div className="department-offers-form-header"><div><span>OFFER DETAILS</span><h2 id="dining-offer-form-title">{form._id ? 'Edit Dining Offer' : 'Add Dining Offer'}</h2></div><button type="button" aria-label="Close form" onClick={() => setForm(null)} disabled={busy}><FaTimes /></button></div>
+      {form && <div className="department-offers-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setForm(null); }}>
+        <form className="department-offers-form" role="dialog" aria-modal="true" onSubmit={save} aria-labelledby="dining-offer-form-title">
+          <div className="department-offers-form-header"><div><span>OFFER DETAILS</span><h2 id="dining-offer-form-title">{form._id ? 'Edit Dining Offer' : 'Add Dining Offer'}</h2></div><button type="button" aria-label="Close form" onClick={() => setForm(null)} disabled={busy} autoFocus><FaTimes /></button></div>
           <div className="department-offers-form-grid">
             <label>Offer title *<input required maxLength="120" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
             <label>Restaurant *<select required value={form.restaurant} onChange={(event) => setForm({ ...form, restaurant: event.target.value })}><option value="">Select restaurant</option>{restaurantOptions.map((restaurant) => <option key={restaurant._id} value={restaurant._id}>{restaurant.name}{restaurant.active === false ? ' (Inactive)' : ''}</option>)}</select></label>
@@ -323,9 +323,9 @@ export default function DepartmentDiningOffers() {
         </form>
       </div>}
 
-      {details && <div className="department-offers-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetails(null); }}>
+      {details && <div className="department-offers-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetails(null); }}>
         <section className="department-offer-details" role="dialog" aria-modal="true" aria-labelledby="dining-offer-details-title">
-          <button type="button" className="department-offer-details-close" aria-label="Close offer details" onClick={() => setDetails(null)}><FaTimes /></button>
+          <button type="button" className="department-offer-details-close" aria-label="Close offer details" onClick={() => setDetails(null)} autoFocus><FaTimes /></button>
           {details.image ? <img className="department-offer-details-image" src={details.image} alt={details.title} onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <div className="department-offer-details-placeholder"><FaUtensils /></div>}
           <div className="department-offer-details-content">
             <span className={`department-offer-status ${details.active === false ? 'inactive' : 'active'}`}>{details.active === false ? 'Inactive' : 'Active'}</span>

@@ -156,7 +156,7 @@ const Invoices = () => {
                     <tr key={invoice._id}>
                       <td><strong className="invoice-number-cell">{invoice.invoiceNumber}</strong></td>
                       <td>
-                        <div style={{ fontWeight: 500 }}>
+                        <div className="invoice-list-guest-name">
                           {invoice.eventSnapshot?.customerName || `${invoice.guest?.firstName || ''} ${invoice.guest?.lastName || ''}`.trim()}
                         </div>
                         <div className="table-cell-sub">{invoice.eventSnapshot?.phone || invoice.guest?.phone}</div>

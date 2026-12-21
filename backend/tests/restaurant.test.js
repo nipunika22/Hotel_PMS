@@ -3,12 +3,15 @@ const { describe, it, before, after } = require("node:test");
 const assert = require("node:assert");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
-const path = require("path");
-require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
-process.env.USE_IN_MEMORY_DB = "true";
-process.env.MONGOMS_DOWNLOAD_DIR = "D:\\mongodb-binaries";
+const { MongoMemoryReplSet } = require("mongodb-memory-server");
+process.env.NODE_ENV = "test";
+process.env.JWT_SECRET ||= "isolated-dining-integration-test-secret";
+// Prevent the imported application from seeing a configured production URI.
+process.env.MONGO_URI = "";
+process.env.MONGODB_URI = "";
+delete process.env.VERCEL;
 
-const connectDB = require("../config/db");
+const seedInitialData = require("../config/seedData");
 const app = require("../server");
 const HotelChain = require("../models/HotelChain");
 const Property = require("../models/Property");
@@ -25,8 +28,16 @@ const RestaurantMenuItem = require("../models/RestaurantMenuItem");
 const RestaurantBuffet = require("../models/RestaurantBuffet");
 const RestaurantOffer = require("../models/RestaurantOffer");
 const RestaurantReservation = require("../models/RestaurantReservation");
+const RestaurantOrder = require("../models/RestaurantOrder");
+const DiningSession = require("../models/DiningSession");
+const KitchenTicket = require("../models/KitchenTicket");
+const Payment = require("../models/Payment");
+const Invoice = require("../models/Invoice");
+const FoodFulfillment = require("../models/FoodFulfillment");
+const RestaurantWaste = require("../models/RestaurantWaste");
 
 let server = null;
+let mongo = null;
 let BASE_URL = "";
 
 let chainId = null;
@@ -36,16 +47,24 @@ let propBId = null;
 let adminToken = null;
 let propAStaffToken = null;
 let propBStaffToken = null;
+let propAFinanceToken = null;
 let customerToken = null;
 
 let sampleHotelReservationId = null;
 
 describe("RESTAURANT EXPERIENCE MODULE — Automated Comprehensive Test Suite", () => {
   before(async () => {
-    // 1. Connect DB safely
-    if (mongoose.connection.readyState !== 1) {
-      await connectDB();
-    }
+    // Transactions are part of the dining behavior under test, so use an
+    // isolated single-member WiredTiger replica set, never an app URI.
+    const databaseName = "dining_module_integration_test";
+    mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: "wiredTiger" } });
+    const isolatedUri = mongo.getUri(databaseName);
+    await mongoose.connect(isolatedUri, { dbName: databaseName });
+    const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+    assert.ok(hello.setName, "test MongoDB must be running as a replica set");
+    assert.strictEqual(hello.isWritablePrimary, true, "test replica set primary must be ready before seeding");
+    assert.strictEqual(mongoose.connection.name, databaseName, "test data must use its dedicated database");
+    await seedInitialData();
 
     // 2. Start ephemeral test server
     await new Promise((resolve) => {
@@ -131,6 +150,17 @@ describe("RESTAURANT EXPERIENCE MODULE — Automated Comprehensive Test Suite", 
     });
     propBStaffToken = jwt.sign({ id: staffB._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
 
+    const financeA = await User.create({
+      name: "Finance Property A",
+      email: `financea_${Date.now()}@hotel.com`,
+      password: "Password123!",
+      phone: "0771234564",
+      role: "finance",
+      property: propAId,
+      allowedProperties: [propAId]
+    });
+    propAFinanceToken = jwt.sign({ id: financeA._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
+
     const customerUser = await User.create({
       name: "Test Dining Guest",
       email: `guest_${Date.now()}@customer.com`,
@@ -190,6 +220,8 @@ describe("RESTAURANT EXPERIENCE MODULE — Automated Comprehensive Test Suite", 
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }
+    if (mongoose.connection.readyState !== 0) await mongoose.disconnect();
+    if (mongo) await mongo.stop();
   });
 
   // =========================================================================
@@ -781,5 +813,172 @@ describe("RESTAURANT EXPERIENCE MODULE — Automated Comprehensive Test Suite", 
     assert.ok(cancelledEntry, "Cancelled reservation should still be in user's reservation history");
     assert.strictEqual(cancelledEntry.status, "CANCELLED");
   });
+
+  it("allows non-overlapping intervals on one table and rejects overlapping intervals", async () => {
+    const restaurant = await Restaurant.findOne({ property: propAId, slug: "azure-tide" });
+    const table = await RestaurantTable.findOne({ property: propAId, restaurant: restaurant._id, active: true, capacity: { $gte: 2 }, status: { $in: ["AVAILABLE", "RESERVED"] } });
+    assert.ok(table, "fixture table must exist");
+    const date = "2027-08-01";
+    async function book(time, suffix) {
+      return fetch(`${BASE_URL}/restaurants/${restaurant._id}/reservations`, { method: "POST", headers: { "Content-Type": "application/json", "x-property-id": String(propAId) }, body: JSON.stringify({ customerName: `Schedule ${suffix}`, email: `schedule-${suffix}@example.test`, phone: "+94770000000", date, time, guestCount: 2, tableId: String(table._id), durationMinutes: 90 }) });
+    }
+    assert.equal((await book("10:00", "a")).status, 201);
+    assert.equal((await book("11:30", "b")).status, 409, "turnaround buffer makes this overlap");
+    assert.equal((await book("11:45", "c")).status, 201, "non-overlapping interval is accepted");
+  });
+
+
+  it("registers an authenticated walk-in as an arrived reservation", async () => {
+    const restaurant = await Restaurant.findOne({ property: propAId, slug: "azure-tide" });
+    const table = await RestaurantTable.findOne({ property: propAId, restaurant: restaurant._id, active: true, capacity: { $gte: 2 }, status: { $in: ["AVAILABLE", "RESERVED"] } });
+    const response = await fetch(`${BASE_URL}/restaurants/admin/restaurants/${restaurant._id}/walk-ins`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) }, body: JSON.stringify({ customerName: "Walk-in Test", email: "walkin-test@example.test", phone: "+94770000001", date: "2027-08-02", time: "18:00", guestCount: 2, tableId: String(table._id), specialRequests: "Near window" }) });
+    assert.equal(response.status, 201);
+    const result = await response.json();
+    assert.equal(result.data.arrivalStatus, "ARRIVED");
+    assert.equal(result.data.status, "CONFIRMED");
+  });
+
+
+  it("allows authorized staff to reschedule a future reservation with a new guest count", async () => {
+    const restaurant = await Restaurant.findOne({ property: propAId, slug: "azure-tide" });
+    const largerTable = await RestaurantTable.findOne({ property: propAId, restaurant: restaurant._id, active: true, capacity: { $gte: 3 }, status: { $in: ["AVAILABLE", "RESERVED"] } });
+    assert.ok(largerTable, "a table with enough capacity for the updated guest count must exist");
+    const created = await fetch(`${BASE_URL}/restaurants/${restaurant._id}/reservations`, { method: "POST", headers: { "Content-Type": "application/json", "x-property-id": String(propAId) }, body: JSON.stringify({ customerName: "Reschedule Test", email: "reschedule-test@example.test", phone: "+94770000002", date: "2027-08-03", time: "17:00", guestCount: 2 }) });
+    assert.equal(created.status, 201);
+    const reservation = (await created.json()).data;
+    const changed = await fetch(`${BASE_URL}/restaurants/admin/reservations/${reservation._id}/reschedule`, { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) }, body: JSON.stringify({ date: "2027-08-03", time: "18:00", guestCount: 3, tableId: String(largerTable._id), specialRequests: "Updated request" }) });
+    const changedBody = await changed.json();
+    assert.equal(changed.status, 200, JSON.stringify(changedBody));
+    const result = changedBody.data;
+    assert.equal(result.time, "18:00"); assert.equal(result.guestCount, 3); assert.equal(result.specialRequests, "Updated request");
+    assert.ok(result.modificationHistory.length > 0);
+  });
+
+
+  it("does not complete or release a seated reservation with an unsettled dining session", async () => {
+    const restaurant = await Restaurant.findOne({ property: propAId, slug: "azure-tide" });
+    const table = await RestaurantTable.findOne({ property: propAId, restaurant: restaurant._id, active: true, capacity: { $gte: 2 }, status: { $in: ["AVAILABLE", "RESERVED"] } });
+    const walkIn = await fetch(`${BASE_URL}/restaurants/admin/restaurants/${restaurant._id}/walk-ins`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) }, body: JSON.stringify({ customerName: "Session Guard", email: "session-guard@example.test", phone: "+94770000003", date: "2027-08-04", time: "18:00", guestCount: 2, tableId: String(table._id) }) });
+    assert.equal(walkIn.status, 201);
+    const reservation = (await walkIn.json()).data;
+    const seated = await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/reservations/${reservation._id}/seat`, { method: "PUT", headers: { Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) } });
+    assert.equal(seated.status, 200);
+    const completed = await fetch(`${BASE_URL}/restaurants/admin/reservations/${reservation._id}/status`, { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) }, body: JSON.stringify({ status: "COMPLETED" }) });
+    assert.equal(completed.status, 409);
+    const sessions = await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/sessions`, { headers: { Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) } });
+    assert.equal(sessions.status, 200);
+    const data = await sessions.json();
+    assert.ok(data.data.some(session => String(session.reservation) === String(reservation._id) && session.status === "ACTIVE"));
+  });
+
+  it("creates KOTs atomically/idempotently and consolidates multi-round session payments and invoice totals", async () => {
+    const restaurant = await Restaurant.findOne({ property: propAId, slug: "azure-tide" });
+    const table = await RestaurantTable.findOne({ property: propAId, restaurant: restaurant._id, active: true, capacity: { $gte: 2 }, status: { $in: ["AVAILABLE", "RESERVED"] } });
+    const menuItem = await RestaurantMenuItem.findOne({ property: propAId, restaurant: restaurant._id, available: true });
+    assert.ok(table && menuItem, "restaurant table and menu fixture must exist");
+    const walkInResponse = await fetch(`${BASE_URL}/restaurants/admin/restaurants/${restaurant._id}/walk-ins`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) }, body: JSON.stringify({ customerName: "Split Bill Guest", email: "split-session@example.test", phone: "+94770000008", date: "2027-08-05", time: "18:00", guestCount: 2, tableId: String(table._id) }) });
+    assert.equal(walkInResponse.status, 201);
+    const reservation = (await walkInResponse.json()).data;
+    const auth = { Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) };
+    const seated = await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/reservations/${reservation._id}/seat`, { method: "PUT", headers: auth });
+    assert.equal(seated.status, 200);
+    const orderPath = `${BASE_URL}/restaurants/admin/operations/${restaurant._id}/reservations/${reservation._id}/order`;
+    const firstKey = `integration-order-${reservation._id}-1`;
+    const createOrder = () => fetch(orderPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: firstKey, items: [{ menuItem: String(menuItem._id), quantity: 2 }] }) });
+    const first = await createOrder(); const firstOrder = (await first.json()).data;
+    const replay = await createOrder(); const replayOrder = (await replay.json()).data;
+    assert.equal(String(firstOrder._id), String(replayOrder._id));
+    assert.equal(await KitchenTicket.countDocuments({ property: propAId, order: firstOrder._id }), 1);
+    const conflictingRetry = await fetch(orderPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: firstKey, items: [{ menuItem: String(menuItem._id), quantity: 1 }] }) });
+    assert.equal(conflictingRetry.status, 409);
+    const editBeforeKitchenAcceptance = await fetch(orderPath, { method: "PUT", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ items: [{ menuItem: String(menuItem._id), quantity: 2, specialInstructions: "No garnish" }] }) });
+    assert.equal(editBeforeKitchenAcceptance.status, 200);
+    assert.equal((await KitchenTicket.findOne({ property: propAId, order: firstOrder._id })).lines[0].specialInstructions, "No garnish");
+    const second = await fetch(orderPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: `integration-order-${reservation._id}-2`, items: [{ menuItem: String(menuItem._id), quantity: 1 }] }) });
+    assert.equal(second.status, 201);
+    const secondOrder = (await second.json()).data;
+    const diningSession = await DiningSession.findOne({ property: propAId, reservation: reservation._id });
+    assert.ok(diningSession);
+    const foreignSession = await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/sessions/${diningSession._id}`, { headers: { Authorization: `Bearer ${propBStaffToken}`, "x-property-id": String(propBId) } });
+    assert.equal(foreignSession.status, 404);
+    const markBill = await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/sessions/${diningSession._id}`, { method: "PUT", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ action: "status", status: "AWAITING_BILL" }) });
+    assert.equal(markBill.status, 200);
+    const generated = await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/sessions/${diningSession._id}/invoice`, { method: "POST", headers: auth });
+    assert.equal(generated.status, 200);
+    const invoice = (await generated.json()).data;
+    assert.equal(invoice.diningSnapshot.orders.length, 2);
+    const generatedAgain = await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/sessions/${diningSession._id}/invoice`, { method: "POST", headers: auth });
+    assert.equal(String((await generatedAgain.json()).data._id), String(invoice._id));
+    const total = firstOrder.total + secondOrder.total;
+    const firstPaymentAmount = Number((total / 2).toFixed(2));
+    const payPath = `${BASE_URL}/restaurants/admin/operations/${restaurant._id}/sessions/${diningSession._id}/payment`;
+    const overpay = await fetch(payPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ method: "CASH", amount: total + 1, idempotencyKey: `integration-session-overpay-${diningSession._id}` }) });
+    assert.equal(overpay.status, 409);
+    const payment1Response = await fetch(payPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ method: "CASH", amount: firstPaymentAmount, idempotencyKey: `integration-session-payment-${diningSession._id}-1` }) });
+    assert.equal(payment1Response.status, 200);
+    const payment1 = (await payment1Response.json()).data.payment;
+    const paymentReplay = await fetch(payPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ method: "CASH", amount: firstPaymentAmount, idempotencyKey: `integration-session-payment-${diningSession._id}-1` }) });
+    assert.equal(paymentReplay.status, 200);
+    assert.equal(String((await paymentReplay.json()).data.payment._id), String(payment1._id));
+    const conflictingPaymentReplay = await fetch(payPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ method: "CASH", amount: Number((firstPaymentAmount - 0.01).toFixed(2)), idempotencyKey: `integration-session-payment-${diningSession._id}-1` }) });
+    assert.equal(conflictingPaymentReplay.status, 409);
+    const remaining = Number((total - firstPaymentAmount).toFixed(2));
+    const concurrentSettlements = await Promise.all([
+      fetch(payPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ method: "CASH", amount: remaining, idempotencyKey: `integration-session-payment-${diningSession._id}-2a` }) }),
+      fetch(payPath, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ method: "CASH", amount: remaining, idempotencyKey: `integration-session-payment-${diningSession._id}-2b` }) })
+    ]);
+    assert.equal(concurrentSettlements.filter(response => response.status === 200).length, 1);
+    assert.ok(concurrentSettlements.every(response => [200, 404, 409].includes(response.status)));
+    const savedInvoice = await Invoice.findOne({ property: propAId, diningSession: diningSession._id });
+    const recordedSessionPayments = await Payment.find({ property: propAId, diningSession: diningSession._id, purpose: "restaurant_order" }).lean();
+    assert.equal(savedInvoice.totalPaid, total, JSON.stringify({ invoice: { id: savedInvoice._id, total: savedInvoice.totalAmount, paid: savedInvoice.totalPaid }, orders: [firstOrder.total, secondOrder.total], payments: recordedSessionPayments.map(row => ({ status: row.paymentStatus, amount: row.amount, restaurantOrder: row.restaurantOrder, allocations: row.restaurantOrderAllocations })) }));
+    assert.equal(savedInvoice.balanceDue, 0);
+    const savedSession = await DiningSession.findById(diningSession._id);
+    assert.equal(savedSession.status, "SETTLED");
+    assert.equal(await Payment.countDocuments({ property: propAId, diningSession: diningSession._id, purpose: "restaurant_order" }), 2);
+    const refundKey = `integration-refund-${payment1._id}`;
+    const refundRequest = { amount: 1, reason: "Test partial refund", idempotencyKey: refundKey };
+    const financeAuth = { Authorization: "Bearer " + propAFinanceToken, "x-property-id": String(propAId), "Content-Type": "application/json" };
+    const refund = await fetch(`${BASE_URL}/payments/${payment1._id}/refund`, { method: "POST", headers: financeAuth, body: JSON.stringify(refundRequest) });
+    assert.equal(refund.status, 200);
+    const replayRefund = await fetch(`${BASE_URL}/payments/${payment1._id}/refund`, { method: "POST", headers: financeAuth, body: JSON.stringify(refundRequest) });
+    assert.equal(replayRefund.status, 200);
+    const conflictingRefundReplay = await fetch(`${BASE_URL}/payments/${payment1._id}/refund`, { method: "POST", headers: financeAuth, body: JSON.stringify({ ...refundRequest, amount: 0.5 }) });
+    assert.equal(conflictingRefundReplay.status, 409);
+    const refundedSession = await DiningSession.findById(diningSession._id);
+    assert.equal(refundedSession.status, "AWAITING_PAYMENT");
+    const refundedInvoice = await Invoice.findOne({ property: propAId, diningSession: diningSession._id });
+    assert.equal(refundedInvoice.balanceDue, 1);
+    assert.equal((await Payment.findById(payment1._id)).refundHistory.length, 1);
+  });
+
+  it("cancels prepared KOT food through the existing pending waste ledger without another stock deduction", async () => {
+    const restaurant = await Restaurant.findOne({ property: propAId, slug: "azure-tide" });
+    const table = await RestaurantTable.findOne({ property: propAId, restaurant: restaurant._id, active: true, capacity: { $gte: 2 }, status: { $in: ["AVAILABLE", "RESERVED"] } });
+    const menuItem = await RestaurantMenuItem.findOne({ property: propAId, restaurant: restaurant._id, available: true });
+    const walkInResponse = await fetch(`${BASE_URL}/restaurants/admin/restaurants/${restaurant._id}/walk-ins`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) }, body: JSON.stringify({ customerName: "Waste Test Guest", email: "waste-kot@example.test", phone: "+94770000009", date: "2027-08-06", time: "18:00", guestCount: 2, tableId: String(table._id) }) });
+    const reservation = (await walkInResponse.json()).data;
+    const auth = { Authorization: `Bearer ${propAStaffToken}`, "x-property-id": String(propAId) };
+    await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/reservations/${reservation._id}/seat`, { method: "PUT", headers: auth });
+    const orderResponse = await fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/reservations/${reservation._id}/order`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: `waste-kot-${reservation._id}`, items: [{ menuItem: String(menuItem._id), quantity: 1 }] }) });
+    const order = (await orderResponse.json()).data;
+    const ticket = await KitchenTicket.findOne({ property: propAId, order: order._id });
+    const location = new mongoose.Types.ObjectId();
+    const actor = await User.findOne({ property: propAId, role: "staff" });
+    await FoodFulfillment.create({ property: propAId, restaurant: restaurant._id, order: order._id, reservation: reservation._id, lineId: order.items[0].lineId, menuItem: menuItem._id, preparedQuantity: 1, recipe: new mongoose.Types.ObjectId(), recipeVersion: 1, totalProductionCost: 12, location, status: "PREPARED", idempotencyKey: `prepared-${order._id}`, preparedBy: actor._id, confirmedBy: actor._id, confirmedAt: new Date() });
+    const updateTicket = (status, reason) => fetch(`${BASE_URL}/restaurants/admin/operations/${restaurant._id}/kitchen/${ticket._id}`, { method: "PUT", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ lineId: order.items[0].lineId, status, reason }) });
+    assert.equal((await updateTicket("ACCEPTED")).status, 200);
+    assert.equal((await updateTicket("PREPARING")).status, 200);
+    const cancelled = await updateTicket("CANCELLED", "Guest changed their mind after preparation");
+    assert.equal(cancelled.status, 200);
+    const cancelledAgain = await updateTicket("CANCELLED", "Guest changed their mind after preparation");
+    assert.equal(cancelledAgain.status, 200);
+    assert.equal(await RestaurantWaste.countDocuments({ property: propAId, fulfillment: { $in: await FoodFulfillment.find({ order: order._id }).distinct("_id") } }), 1);
+    assert.equal((await RestaurantWaste.findOne({ property: propAId, restaurant: restaurant._id, kind: "PREPARED_FOOD" })).status, "PENDING");
+    const savedOrder = await RestaurantOrder.findById(order._id);
+    assert.equal(savedOrder.total, 0);
+    assert.equal(savedOrder.items[0].cancelledQuantity, 1);
+  });
+
 });
 

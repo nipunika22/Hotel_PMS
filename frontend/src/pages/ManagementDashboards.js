@@ -23,8 +23,8 @@ function useLoad(loader, deps = []) {
   return { ...state, reload: () => setRefresh((value) => value + 1) };
 }
 
-function DashboardFrame({ title, subtitle, icon: Icon, links, cards, error, loading, onRefresh, children }) {
-  return <main className="management-dashboard content-wrapper">
+function DashboardFrame({ title, subtitle, icon: Icon, links, cards, error, loading, onRefresh, children, modifier }) {
+  return <main className={`management-dashboard content-wrapper${modifier ? ` ${modifier}` : ''}`}>
     <header className="management-dashboard-header"><div className="management-dashboard-title"><span><Icon /></span><div><h1>{title}</h1><p>{subtitle}</p></div></div><button className="btn btn-secondary" type="button" onClick={onRefresh}><FaSyncAlt /> Refresh</button></header>
     {error && <div className="management-dashboard-error" role="status">Some data could not be loaded: {error}</div>}
     <section className="management-dashboard-cards" aria-label={`${title} summary`}>
@@ -68,7 +68,7 @@ export function RestaurantManagementDashboard() {
   const activeOffers = data.offers?.filter((item) => item.active);
   const expiring = activeOffers?.filter((offer) => offer.validUntil && new Date(offer.validUntil) >= new Date() && new Date(offer.validUntil) <= new Date(Date.now() + 30 * 86400000)).length;
   const recent = [...(data.offers || [])].sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt)).slice(0, 5).map((offer) => ({ ...offer, id: offer._id }));
-  return <DashboardFrame title="Restaurant Management Dashboard" subtitle="Restaurant operations and persisted dining offers." icon={FaUtensils} loading={state.loading} error={state.error} onRefresh={state.reload} cards={[
+  return <DashboardFrame modifier="restaurant-management-dashboard" title="Restaurant Management Dashboard" subtitle="Restaurant operations and persisted dining offers." icon={FaUtensils} loading={state.loading} error={state.error} onRefresh={state.reload} cards={[
     { label: 'Total Restaurants', value: data.stats?.totalRestaurants ?? data.restaurants?.length }, { label: 'Active Restaurants', value: activeRestaurants }, { label: 'Total Dining Offers', value: data.offers?.length }, { label: 'Active Dining Offers', value: activeOffers?.length }, { label: 'Offers Expiring in 30 Days', value: expiring }, { label: 'Today’s Dining Bookings', value: data.stats?.todayReservationsCount }
   ]} links={[{ to: '/admin/restaurants', label: 'Manage Restaurants', icon: <FaUtensils /> }, { to: '/admin/menu-management', label: 'Menu Management', icon: <FaUtensils /> }, { to: '/admin/restaurants#restaurant-records', label: 'Add Restaurant', icon: <FaPlus /> }, { to: '/admin/dining-offers', label: 'Manage Dining Offers', icon: <FaTag /> }]}>
     <RestaurantSelection key={state.loading ? "loading" : "loaded"} />

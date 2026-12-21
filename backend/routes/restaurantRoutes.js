@@ -5,6 +5,7 @@ const restaurantController = require("../controllers/restaurantController");
 const { protect, authorize, optionalAuth } = require("../middleware/auth");
 const { createRateLimiter } = require("../middleware/rateLimiter");
 const requireDepartmentPermission = require("../middleware/requireDepartmentPermission");
+const restaurantCostRoutes = require("./restaurantCostRoutes");
 
 const verifyDiningGuest = createRateLimiter({
   namespace: "dining-verification", max: 20, windowMs: 60_000,
@@ -14,7 +15,8 @@ const STAFF_ROLES = ["admin", "manager", "staff", "finance"];
 
 router.use("/admin", protect, (req, res, next) => {
   const url = String(req.originalUrl || "").split("?")[0];
-  const permission = /\/admin\/offers(?:\/|$)/.test(url) ? ["dining", "offers.dining"] : "dining";
+  const permission = /\/admin\/offers(?:\/|$)/.test(url) ? ["dining", "offers.dining"]
+    : /\/admin\/cost-management(?:\/|$)/.test(url) ? ["dining", "dining.costs"] : "dining";
   return requireDepartmentPermission(permission)(req, res, next);
 });
 
@@ -48,6 +50,14 @@ router.put(`${operationsPath}/reservations/:reservationId/seat`, operationsAcces
 router.get(`${operationsPath}/menu`, operationsAccess, operations.menu);
 router.post(`${operationsPath}/reservations/:reservationId/order`, operationsAccess, operations.createOrder);
 router.put(`${operationsPath}/reservations/:reservationId/order`, operationsAccess, operations.updateOrder);
+router.get(`${operationsPath}/sessions`, operationsAccess, operations.sessions);
+router.get(`${operationsPath}/staff`, operationsAccess, operations.staff);
+router.get(`${operationsPath}/sessions/:sessionId`, operationsAccess, operations.session);
+router.put(`${operationsPath}/sessions/:sessionId`, operationsAccess, operations.updateSession);
+router.post(`${operationsPath}/sessions/:sessionId/invoice`, operationsAccess, operations.generateSessionInvoice);
+router.post(`${operationsPath}/sessions/:sessionId/payment`, operationsAccess, operations.paySession);
+router.get(`${operationsPath}/kitchen`, operationsAccess, operations.kitchenQueue);
+router.put(`${operationsPath}/kitchen/:ticketId`, operationsAccess, operations.updateKitchenTicket);
 router.get(`${operationsPath}/orders/:orderId`, operationsAccess, operations.bill);
 router.post(`${operationsPath}/orders/:orderId/payment`, operationsAccess, operations.pay);
 router.get(`${operationsPath}/sales`, operationsAccess, operations.sales);
@@ -236,6 +246,8 @@ router.put(
   authorize(...STAFF_ROLES),
   restaurantController.updateReservationStatus
 );
+router.put("/admin/reservations/:id/reschedule", protect, authorize("admin", "manager", "staff"), restaurantController.rescheduleReservation);
+router.post("/admin/restaurants/:restaurantId/walk-ins", protect, authorize("admin", "manager", "staff"), restaurantController.createWalkIn);
 
 // Post restaurant bill to hotel guest folio
 router.post(
@@ -244,6 +256,9 @@ router.post(
   authorize(...STAFF_ROLES),
   restaurantController.chargeReservationToFolio
 );
+
+// Cost and inventory APIs are statically mounted before the public /:slug route.
+router.use("/admin/cost-management", restaurantCostRoutes);
 
 // ==========================================
 // PUBLIC DYNAMIC RESTAURANT SLUG ROUTES

@@ -89,7 +89,9 @@ const AdminRestaurants = () => {
     childPrice: '',
     hotelGuestPrice: '',
     theme: 'International Night',
-    capacity: 120
+    capacity: 120,
+    reservationDurationMinutes: 90,
+    reservationTurnaroundMinutes: 15
   });
 
   // 5. Offers tab state
@@ -276,7 +278,7 @@ const AdminRestaurants = () => {
         toast.error('Enter a valid non-negative per-guest rate and 3-letter currency code.');
         return;
       }
-      const body = { ...restaurantForm, capacity: Number(restaurantForm.capacity), reservationPricePerGuest, reservationPriceCurrency };
+      const body = { ...restaurantForm, capacity: Number(restaurantForm.capacity), reservationDurationMinutes: Number(restaurantForm.reservationDurationMinutes || 90), reservationTurnaroundMinutes: Number(restaurantForm.reservationTurnaroundMinutes || 0), reservationPricePerGuest, reservationPriceCurrency };
       if (restaurantForm._id) await restaurantAPI.updateRestaurant(restaurantForm._id, body);
       else await restaurantAPI.createRestaurant(body);
       const response = await restaurantAPI.getAdminRestaurants();
@@ -332,20 +334,19 @@ const AdminRestaurants = () => {
       {/* 1. Header & Title */}
       <div className="rest-admin-header">
         <div>
-          <h1 style={{ fontSize: '1.85rem', fontWeight: 600, color: 'var(--c-forest-deep)', margin: 0 }}>
+          <h1 className="rest-admin-page-title">
             Restaurant & Dining Management
           </h1>
-          <p style={{ color: 'var(--c-text-muted)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+          <p className="rest-admin-page-subtitle">
             Table reservations, room folio billing, seating inventory, menus, buffets, and offers.
           </p>
         </div>
 
         {/* Global Restaurant Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button type="button" className="btn btn-primary" onClick={() => setRestaurantForm({ name: '', slug: '', cuisine: '', restaurantType: 'Fine Dining', location: '', openingHours: '', contactPhone: '', contactEmail: '', description: '', heroImage: '', capacity: 80, reservationPricePerGuest: 0, reservationPriceCurrency: 'LKR', active: true })}><FaPlus /> Add Restaurant</button>
+        <div className="rest-admin-header-actions">
+          <button type="button" className="btn btn-primary" onClick={() => setRestaurantForm({ name: '', slug: '', cuisine: '', restaurantType: 'Fine Dining', location: '', openingHours: '', contactPhone: '', contactEmail: '', description: '', heroImage: '', capacity: 80, reservationDurationMinutes: 90, reservationTurnaroundMinutes: 15, reservationPricePerGuest: 0, reservationPriceCurrency: 'LKR', active: true })}><FaPlus /> Add Restaurant</button>
           <select 
             className="rest-form-select"
-            style={{ minWidth: '220px', padding: '0.65rem 1rem' }}
             value={selectedRestFilter}
             onChange={(e) => setSelectedRestFilter(e.target.value)}
           >
@@ -357,10 +358,10 @@ const AdminRestaurants = () => {
         </div>
       </div>
 
-      <section id="restaurant-records" className="rest-admin-table-container" style={{ marginBottom: '1.25rem', padding: '1rem' }}>
+      <section id="restaurant-records" className="rest-admin-table-container rest-admin-directory">
         <div className="rest-admin-restaurant-list-header">
           <div>
-            <h2 style={{ margin: 0 }}>Restaurant Directory</h2>
+            <h2 className="rest-admin-section-title">Restaurant Directory</h2>
             <p>{restaurants.length} restaurant{restaurants.length === 1 ? '' : 's'} configured for this property</p>
           </div>
           <div className="rest-admin-restaurant-filters">
@@ -463,7 +464,7 @@ const AdminRestaurants = () => {
           </div>
 
           <div className="rest-stat-card">
-            <div className="rest-stat-icon-wrap" style={{ background: '#E8F5E9', color: '#2E7D32' }}>
+            <div className="rest-stat-icon-wrap is-success">
               <FaChair />
             </div>
             <div>
@@ -473,7 +474,7 @@ const AdminRestaurants = () => {
           </div>
 
           <div className="rest-stat-card">
-            <div className="rest-stat-icon-wrap" style={{ background: '#FFF3E0', color: '#E65100' }}>
+            <div className="rest-stat-icon-wrap is-warning">
               <FaChair />
             </div>
             <div>
@@ -505,9 +506,10 @@ const AdminRestaurants = () => {
       )}
 
       {/* 3. Navigation Tabs */}
-      <div className="rest-admin-tabs">
+      <div className="rest-admin-tabs" role="group" aria-label="Restaurant management sections">
         <button 
           type="button" 
+          aria-pressed={activeTab === 'reservations'}
           className={`rest-admin-tab-btn ${activeTab === 'reservations' ? 'active' : ''}`}
           onClick={() => setActiveTab('reservations')}
         >
@@ -515,6 +517,7 @@ const AdminRestaurants = () => {
         </button>
         <button 
           type="button" 
+          aria-pressed={activeTab === 'tables'}
           className={`rest-admin-tab-btn ${activeTab === 'tables' ? 'active' : ''}`}
           onClick={() => setActiveTab('tables')}
         >
@@ -522,6 +525,7 @@ const AdminRestaurants = () => {
         </button>
         <button 
           type="button" 
+          aria-pressed={activeTab === 'menus'}
           className={`rest-admin-tab-btn ${activeTab === 'menus' ? 'active' : ''}`}
           onClick={() => setActiveTab('menus')}
         >
@@ -529,6 +533,7 @@ const AdminRestaurants = () => {
         </button>
         <button 
           type="button" 
+          aria-pressed={activeTab === 'buffets'}
           className={`rest-admin-tab-btn ${activeTab === 'buffets' ? 'active' : ''}`}
           onClick={() => setActiveTab('buffets')}
         >
@@ -541,24 +546,24 @@ const AdminRestaurants = () => {
          ============================================================ */}
       {activeTab === 'reservations' && (
         <div>
-          <div role="group" aria-label="Reservation category" style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
+          <div className="rest-reservation-category" role="group" aria-label="Reservation category">
             {[['all', 'All Reservations'], ['table', 'Table Reservations'], ['experience', 'Dining Experiences']].map(([value, label]) => (
               <button key={value} type="button" className={`rest-admin-tab-btn ${reservationCategory === value ? 'active' : ''}`} onClick={() => setReservationCategory(value)}>{label}</button>
             ))}
           </div>
           {/* Reservation Filter Controls */}
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+          <div className="rest-reservation-filters">
             <input 
               type="date"
               className="rest-form-input"
-              style={{ width: 'auto' }}
+              aria-label="Filter reservations by date"
               value={resDateFilter}
               onChange={(e) => setResDateFilter(e.target.value)}
             />
 
             <select 
               className="rest-form-select"
-              style={{ width: 'auto' }}
+              aria-label="Filter reservations by status"
               value={resStatusFilter}
               onChange={(e) => setResStatusFilter(e.target.value)}
             >
@@ -570,11 +575,12 @@ const AdminRestaurants = () => {
               <option value="PENDING">Pending</option>
             </select>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, minWidth: '220px' }}>
+            <div className="rest-reservation-search">
               <input 
                 type="text"
                 className="rest-form-input"
                 placeholder="Search guest, email, phone, room or ref..."
+                aria-label="Search reservations"
                 value={resSearch}
                 onChange={(e) => setResSearch(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') loadReservations(); }}
@@ -582,7 +588,6 @@ const AdminRestaurants = () => {
               <button 
                 type="button" 
                 className="rest-btn-primary"
-                style={{ padding: '0.8rem 1.25rem' }}
                 onClick={loadReservations}
               >
                 <FaSearch />
@@ -608,7 +613,7 @@ const AdminRestaurants = () => {
               <tbody>
                 {reservations.length === 0 ? (
                   <tr>
-                    <td colSpan="9" style={{ textAlign: 'center', padding: '3rem', color: 'var(--c-text-muted)' }}>
+                    <td colSpan="9" className="rest-reservation-empty">
                       No reservations matching the current filters.
                     </td>
                   </tr>
@@ -619,18 +624,18 @@ const AdminRestaurants = () => {
                         <strong>{r.confirmationNumber}</strong>
                       </td>
                       <td>
-                        <div style={{ fontWeight: 600, color: 'var(--c-forest-deep)' }}>{r.customerName}</div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--c-text-muted)' }}>{r.phone}</div>
-                        {r.email && <div style={{ fontSize: '0.74rem', color: 'var(--c-text-muted)' }}>{r.email}</div>}
+                        <div className="rest-reservation-customer">{r.customerName}</div>
+                        <div className="rest-admin-muted">{r.phone}</div>
+                        {r.email && <div className="rest-admin-muted">{r.email}</div>}
                       </td>
                       <td>{r.restaurant?.name || 'Restaurant'}</td>
                       <td>
                         <div>{r.date || 'Date unavailable'}</div>
-                        <strong style={{ color: 'var(--c-brass)' }}>{r.time || 'Start unavailable'}{r.endTime ? ` – ${r.endTime}` : ''}</strong>
+                        <strong className="rest-reservation-time">{r.time || 'Start unavailable'}{r.endTime ? ` – ${r.endTime}` : ''}</strong>
                       </td>
                       <td>
                         <strong>{r.guestCount}</strong> guests
-                        {r.table?.tableNumber && <div style={{ fontSize: '0.76rem', color: 'var(--c-text-muted)' }}>Table {r.table.tableNumber}</div>}
+                        {r.table?.tableNumber && <div className="rest-admin-muted">Table {r.table.tableNumber}</div>}
                         {r.savedReservationTotal != null ? (
                           <div className="rest-admin-reservation-price">
                             {r.pricingType === 'FIXED'
@@ -649,12 +654,12 @@ const AdminRestaurants = () => {
                       </td>
                       <td>
                         <div>{r.diningType}</div>
-                        {(r.offer?.title || r.offerTitle) && <div style={{ fontWeight: 600 }}>{r.offer?.title || r.offerTitle}{Number.isFinite(Number(r.offerPrice)) && <span> · {r.offerCurrency || 'LKR'} {Number(r.offerPrice).toLocaleString()}</span>}</div>}
-                        <span style={{ fontSize: '0.76rem', color: 'var(--c-text-muted)' }}>
+                        {(r.offer?.title || r.offerTitle) && <div className="rest-reservation-offer">{r.offer?.title || r.offerTitle}{Number.isFinite(Number(r.offerPrice)) && <span> · {r.offerCurrency || 'LKR'} {Number(r.offerPrice).toLocaleString()}</span>}</div>}
+                        <span className="rest-admin-muted">
                           {r.seatingPreference} &bull; {r.guestType}
                         </span>
                         {r.roomNumber && (
-                          <div style={{ fontSize: '0.74rem', color: '#1565C0', fontWeight: 600 }}>
+                          <div className="rest-reservation-room">
                             Room: {r.roomNumber}
                           </div>
                         )}
@@ -663,7 +668,7 @@ const AdminRestaurants = () => {
                         <span className={`rest-status-badge ${r.status?.toLowerCase()}`}>
                           {r.status}
                         </span>
-                        <div style={{ marginTop: '0.35rem', fontSize: '0.76rem', color: 'var(--c-text-muted)' }}>
+                        <div className="rest-reservation-payment">
                           Payment: <strong>{r.paymentStatus || 'Unpaid'}</strong>
                           {r.paymentReconciliationRequired && <div role="status">Payment reconciliation required</div>}
                         </div>
@@ -671,14 +676,14 @@ const AdminRestaurants = () => {
                       <td>
                         {r.guestType === 'Hotel Guest' && r.hotelReservation ? (
                           r.billedToFolio ? (
-                            <span style={{ color: '#2E7D32', fontSize: '0.78rem', fontWeight: 600 }}>
+                            <span className="rest-folio-posted">
                               ✓ Billed: {r.savedReservationCurrency || r.reservationPriceCurrency || r.currency || 'LKR'} {Number(r.savedReservationTotal ?? r.totalAmount ?? 0).toLocaleString()}
                             </span>
                           ) : r.savedReservationTotal != null ? (
                             <button
                               type="button"
                               className="rest-btn-secondary"
-                              style={{ padding: '0.35rem 0.65rem', fontSize: '0.74rem', color: 'var(--c-forest-deep)' }}
+                              aria-label={`Charge ${r.customerName}'s dining reservation to room folio`}
                               onClick={() => {
                                 setFolioModalRes(r);
                                 setChargeAmount(r.savedReservationTotal != null ? String(r.savedReservationTotal) : '');
@@ -687,23 +692,23 @@ const AdminRestaurants = () => {
                               <FaFileInvoiceDollar /> Charge Room
                             </button>
                           ) : (
-                            <span style={{ color: '#A3362D', fontSize: '0.74rem', fontWeight: 600 }}>
+                            <span className="rest-reservation-unavailable">
                               Historical price unavailable
                             </span>
                           )
                         ) : (
-                          <span style={{ fontSize: '0.74rem', color: 'var(--c-text-muted)' }}>
+                          <span className="rest-admin-muted">
                             Outside Guest
                           </span>
                         )}
                       </td>
                       <td>
-                        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        <div className="rest-reservation-row-actions">
                           {['PENDING', 'CONFIRMED'].includes(r.status) && (r.arrivalStatus || 'EXPECTED') !== 'ARRIVED' && (
                             <button
                               type="button"
                               title="Mark guest as arrived"
-                              style={{ padding: '0.4rem 0.6rem', background: '#E3F2FD', color: '#1565C0', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.76rem' }}
+                              className="rest-row-action is-arrival"
                               onClick={() => handleMarkArrived(r)}
                             >
                               Mark Arrived
@@ -713,7 +718,7 @@ const AdminRestaurants = () => {
                             <button
                               type="button"
                               title="Seat arrived guest"
-                              style={{ padding: '0.4rem 0.6rem', background: '#E3F2FD', color: '#1565C0', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.76rem' }}
+                              className="rest-row-action is-arrival"
                               onClick={() => handleSeatArrivedGuest(r)}
                             >
                               Seat
@@ -723,7 +728,7 @@ const AdminRestaurants = () => {
                             <button
                               type="button"
                               title="Mark Completed"
-                              style={{ padding: '0.4rem 0.6rem', background: '#E8F5E9', color: '#2E7D32', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.76rem' }}
+                              className="rest-row-action is-complete"
                               onClick={() => handleUpdateStatus(r._id, 'COMPLETED')}
                             >
                               Complete
@@ -733,7 +738,7 @@ const AdminRestaurants = () => {
                             <button
                               type="button"
                               title="Cancel Reservation"
-                              style={{ padding: '0.4rem 0.6rem', background: '#FFEBEE', color: '#C62828', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.76rem' }}
+                              className="rest-row-action is-danger"
                               onClick={() => handleUpdateStatus(r._id, 'CANCELLED')}
                             >
                               Cancel
@@ -755,8 +760,8 @@ const AdminRestaurants = () => {
          ============================================================ */}
       {activeTab === 'tables' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1.25rem', color: 'var(--c-forest-deep)' }}>Table Inventory & Floor Management</h3>
+          <div className="rest-admin-section-heading">
+            <h3 className="rest-admin-section-title">Table Inventory &amp; Floor Management</h3>
             <button
               type="button"
               className="rest-btn-primary"
@@ -794,7 +799,8 @@ const AdminRestaurants = () => {
                     </td>
                     <td>
                       <select
-                        style={{ padding: '0.3rem', fontSize: '0.8rem', borderRadius: '4px' }}
+                        className="rest-table-status-select"
+                        aria-label={`Change status for table ${t.tableNumber}`}
                         value={t.status}
                         onChange={async (e) => {
                           await restaurantAPI.updateTable(t._id, { status: e.target.value });
@@ -822,8 +828,8 @@ const AdminRestaurants = () => {
          ============================================================ */}
       {activeTab === 'menus' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1.25rem', color: 'var(--c-forest-deep)' }}>À la Carte Menu Management</h3>
+          <div className="rest-admin-section-heading">
+            <h3 className="rest-admin-section-title">À la Carte Menu Management</h3>
           </div>
 
           <div className="rest-admin-table-container">
@@ -843,29 +849,21 @@ const AdminRestaurants = () => {
                   <tr key={item._id}>
                     <td>
                       <strong>{item.name}</strong>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--c-text-muted)' }}>{item.description}</div>
+                      <div className="rest-admin-muted">{item.description}</div>
                     </td>
                     <td>{item.category?.name || 'General'}</td>
                     <td>{item.restaurant?.name}</td>
                     <td><strong>{item.currency} {item.price?.toLocaleString()}</strong></td>
                     <td>
                       {item.dietaryTags?.map(t => (
-                        <span key={t} className="rest-tag-pill" style={{ marginRight: '0.2rem' }}>{t}</span>
+                        <span key={t} className="rest-tag-pill">{t}</span>
                       ))}
                     </td>
                     <td>
                       <button
                         type="button"
-                        style={{
-                          padding: '0.3rem 0.6rem',
-                          borderRadius: '4px',
-                          border: 'none',
-                          cursor: 'pointer',
-                          background: item.available ? '#E8F5E9' : '#FFEBEE',
-                          color: item.available ? '#2E7D32' : '#C62828',
-                          fontSize: '0.78rem',
-                          fontWeight: 600
-                        }}
+                        className={`rest-menu-availability ${item.available ? 'is-available' : 'is-unavailable'}`}
+                        aria-label={`Set ${item.name} ${item.available ? 'unavailable' : 'available'}`}
                         onClick={async () => {
                           await restaurantAPI.updateMenuItem(item._id, { available: !item.available });
                           toast.success('Updated menu availability');
@@ -888,8 +886,8 @@ const AdminRestaurants = () => {
          ============================================================ */}
       {activeTab === 'buffets' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1.25rem', color: 'var(--c-forest-deep)' }}>International Buffet Sessions</h3>
+          <div className="rest-admin-section-heading">
+            <h3 className="rest-admin-section-title">International Buffet Sessions</h3>
           </div>
 
           <div className="rest-admin-table-container">
@@ -933,17 +931,17 @@ const AdminRestaurants = () => {
          FOLIO CHARGING MODAL (Requirement 22)
          ============================================================ */}
       {folioModalRes && (
-        <div className="rest-modal-backdrop" onClick={() => setFolioModalRes(null)}>
-          <div className="rest-res-modal-panel" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
+        <div className="rest-modal-backdrop" role="presentation" onClick={() => setFolioModalRes(null)}>
+          <div className="rest-res-modal-panel rest-admin-folio-dialog" role="dialog" aria-modal="true" aria-labelledby="folio-charge-title" onClick={(e) => e.stopPropagation()}>
             <div className="rest-res-modal-header">
-              <h3 style={{ margin: 0, color: '#FFF' }}>Charge Dining Bill to Guest Folio</h3>
-              <p style={{ margin: '0.25rem 0 0 0', color: 'rgba(253, 252, 247, 0.8)', fontSize: '0.85rem' }}>
+              <h3 id="folio-charge-title" className="rest-admin-dialog-title">Charge Dining Bill to Guest Folio</h3>
+              <p className="rest-admin-dialog-subtitle">
                 Ref: {folioModalRes.confirmationNumber} &bull; Room {folioModalRes.roomNumber}
               </p>
             </div>
 
             <form onSubmit={handlePostFolioCharge} className="rest-res-modal-body">
-              <div style={{ background: 'var(--c-sand-subtle)', padding: '1rem', borderRadius: '6px', marginBottom: '1.25rem', fontSize: '0.88rem' }}>
+              <div className="rest-folio-summary">
                 <div>Guest: <strong>{folioModalRes.customerName}</strong></div>
                 <div>Venue: <strong>{folioModalRes.restaurant?.name}</strong></div>
                 <div>Table Guests: <strong>{folioModalRes.guestCount}</strong></div>
@@ -974,11 +972,10 @@ const AdminRestaurants = () => {
                 />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1.5rem' }}>
+              <div className="rest-modal-actions">
                 <button
                   type="button"
-                  className="rest-btn-secondary"
-                  style={{ color: 'var(--c-forest-deep)', borderColor: 'var(--c-border-medium)' }}
+                  className="rest-btn-secondary rest-modal-cancel"
                   onClick={() => setFolioModalRes(null)}
                 >
                   Cancel
@@ -996,16 +993,16 @@ const AdminRestaurants = () => {
         </div>
       )}
 
-      {restaurantForm && <div className="rest-modal-backdrop" role="presentation"><form className="rest-res-modal-panel" onSubmit={handleSaveRestaurant}><div className="rest-res-modal-header"><h2>{restaurantForm._id ? 'Edit Restaurant' : 'Add Restaurant'}</h2></div><div className="rest-res-modal-body"><label className="rest-form-group">Name<input className="rest-form-input" required value={restaurantForm.name || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, name: e.target.value })} /></label><label className="rest-form-group">Cuisine<input className="rest-form-input" required value={restaurantForm.cuisine || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, cuisine: e.target.value })} /></label><label className="rest-form-group">Restaurant type<select className="rest-form-select" value={restaurantForm.restaurantType || 'Fine Dining'} onChange={(e) => setRestaurantForm({ ...restaurantForm, restaurantType: e.target.value })}><option>Fine Dining</option><option>All-Day Dining</option><option>Bistro</option><option>Lounge</option><option>Bar &amp; Grill</option></select></label><label className="rest-form-group">Location<input className="rest-form-input" required value={restaurantForm.location || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, location: e.target.value })} /></label><label className="rest-form-group">Opening hours<input className="rest-form-input" required value={restaurantForm.openingHours || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, openingHours: e.target.value })} /></label><label className="rest-form-group">Capacity<input className="rest-form-input" type="number" min="1" required value={restaurantForm.capacity} onChange={(e) => setRestaurantForm({ ...restaurantForm, capacity: e.target.value })} /></label><label className="rest-form-group">Table reservation rate per guest<input className="rest-form-input" type="number" min="0" step="0.01" value={restaurantForm.reservationPricePerGuest ?? 0} onChange={(e) => setRestaurantForm({ ...restaurantForm, reservationPricePerGuest: e.target.value })} /><small>Applies when a buffet or bookable offer does not define its own per-guest price. Existing bookings keep their saved price.</small></label><label className="rest-form-group">Reservation currency<input className="rest-form-input" maxLength="3" minLength="3" value={restaurantForm.reservationPriceCurrency || 'LKR'} onChange={(e) => setRestaurantForm({ ...restaurantForm, reservationPriceCurrency: e.target.value.toUpperCase() })} required /></label><label className="rest-form-group">Contact phone<input className="rest-form-input" value={restaurantForm.contactPhone || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, contactPhone: e.target.value })} /></label><label className="rest-form-group">Contact email<input className="rest-form-input" type="email" value={restaurantForm.contactEmail || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, contactEmail: e.target.value })} /></label><label className="rest-form-group">Description<textarea className="rest-form-input" value={restaurantForm.description || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, description: e.target.value })} /></label><label className="rest-form-group">Image URL<input className="rest-form-input" type="url" value={restaurantForm.heroImage || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, heroImage: e.target.value })} /></label><div><button className="btn btn-primary" disabled={savingRestaurant}>{savingRestaurant ? 'Saving…' : 'Save Restaurant'}</button> <button type="button" className="btn btn-secondary" onClick={() => setRestaurantForm(null)}>Cancel</button></div></div></form></div>}
+      {restaurantForm && <div className="rest-modal-backdrop" role="presentation"><form className="rest-res-modal-panel" role="dialog" aria-modal="true" aria-labelledby="restaurant-form-title" onSubmit={handleSaveRestaurant}><div className="rest-res-modal-header"><h2 id="restaurant-form-title">{restaurantForm._id ? 'Edit Restaurant' : 'Add Restaurant'}</h2></div><div className="rest-res-modal-body"><label className="rest-form-group">Name<input className="rest-form-input" autoFocus required value={restaurantForm.name || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, name: e.target.value })} /></label><label className="rest-form-group">Cuisine<input className="rest-form-input" required value={restaurantForm.cuisine || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, cuisine: e.target.value })} /></label><label className="rest-form-group">Restaurant type<select className="rest-form-select" value={restaurantForm.restaurantType || 'Fine Dining'} onChange={(e) => setRestaurantForm({ ...restaurantForm, restaurantType: e.target.value })}><option>Fine Dining</option><option>All-Day Dining</option><option>Bistro</option><option>Lounge</option><option>Bar &amp; Grill</option></select></label><label className="rest-form-group">Location<input className="rest-form-input" required value={restaurantForm.location || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, location: e.target.value })} /></label><label className="rest-form-group">Opening hours<input className="rest-form-input" required value={restaurantForm.openingHours || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, openingHours: e.target.value })} /></label><label className="rest-form-group">Capacity<input className="rest-form-input" type="number" min="1" required value={restaurantForm.capacity} onChange={(e) => setRestaurantForm({ ...restaurantForm, capacity: e.target.value })} /></label><label className="rest-form-group">Table reservation rate per guest<input className="rest-form-input" type="number" min="0" step="0.01" value={restaurantForm.reservationPricePerGuest ?? 0} onChange={(e) => setRestaurantForm({ ...restaurantForm, reservationPricePerGuest: e.target.value })} /><small>Applies when a buffet or bookable offer does not define its own per-guest price. Existing bookings keep their saved price.</small></label><label className="rest-form-group">Reservation duration (minutes)<input className="rest-form-input" type="number" min="15" max="480" value={restaurantForm.reservationDurationMinutes ?? 90} onChange={(e) => setRestaurantForm({ ...restaurantForm, reservationDurationMinutes: e.target.value })} /></label><label className="rest-form-group">Table turnaround buffer (minutes)<input className="rest-form-input" type="number" min="0" max="240" value={restaurantForm.reservationTurnaroundMinutes ?? 15} onChange={(e) => setRestaurantForm({ ...restaurantForm, reservationTurnaroundMinutes: e.target.value })} /></label><label className="rest-form-group">Reservation currency<input className="rest-form-input" maxLength="3" minLength="3" value={restaurantForm.reservationPriceCurrency || 'LKR'} onChange={(e) => setRestaurantForm({ ...restaurantForm, reservationPriceCurrency: e.target.value.toUpperCase() })} required /></label><label className="rest-form-group">Contact phone<input className="rest-form-input" value={restaurantForm.contactPhone || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, contactPhone: e.target.value })} /></label><label className="rest-form-group">Contact email<input className="rest-form-input" type="email" value={restaurantForm.contactEmail || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, contactEmail: e.target.value })} /></label><label className="rest-form-group">Description<textarea className="rest-form-input" value={restaurantForm.description || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, description: e.target.value })} /></label><label className="rest-form-group">Image URL<input className="rest-form-input" type="url" value={restaurantForm.heroImage || ''} onChange={(e) => setRestaurantForm({ ...restaurantForm, heroImage: e.target.value })} /></label><div><button className="btn btn-primary" disabled={savingRestaurant}>{savingRestaurant ? 'Saving…' : 'Save Restaurant'}</button> <button type="button" className="btn btn-secondary" onClick={() => setRestaurantForm(null)}>Cancel</button></div></div></form></div>}
 
       {/* ============================================================
          ADD TABLE MODAL
          ============================================================ */}
       {showTableModal && (
-        <div className="rest-modal-backdrop" onClick={() => setShowTableModal(false)}>
-          <div className="rest-res-modal-panel" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
+        <div className="rest-modal-backdrop" role="presentation" onClick={() => setShowTableModal(false)}>
+          <div className="rest-res-modal-panel rest-admin-table-dialog" role="dialog" aria-modal="true" aria-labelledby="add-table-title" onClick={(e) => e.stopPropagation()}>
             <div className="rest-res-modal-header">
-              <h3 style={{ margin: 0, color: '#FFF' }}>Add Restaurant Table</h3>
+              <h3 id="add-table-title" className="rest-admin-dialog-title">Add Restaurant Table</h3>
             </div>
             <form onSubmit={handleCreateTable} className="rest-res-modal-body">
               <div className="rest-form-group">
@@ -1026,6 +1023,7 @@ const AdminRestaurants = () => {
                 <input 
                   type="text"
                   className="rest-form-input"
+                  autoFocus
                   placeholder="e.g. T-12 (Window)"
                   value={tableForm.tableNumber}
                   onChange={(e) => setTableForm({ ...tableForm, tableNumber: e.target.value })}
@@ -1061,11 +1059,10 @@ const AdminRestaurants = () => {
                 </select>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1.5rem' }}>
+              <div className="rest-modal-actions">
                 <button
                   type="button"
-                  className="rest-btn-secondary"
-                  style={{ color: 'var(--c-forest-deep)', borderColor: 'var(--c-border-medium)' }}
+                  className="rest-btn-secondary rest-modal-cancel"
                   onClick={() => setShowTableModal(false)}
                 >
                   Cancel

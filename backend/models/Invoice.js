@@ -57,6 +57,16 @@ const invoiceSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: "EventBooking"
   },
+  diningSession: { type: mongoose.Schema.Types.ObjectId, ref: "DiningSession" },
+  diningSnapshot: {
+    sessionReference: String,
+    restaurantName: String,
+    guestName: String,
+    guestEmail: String,
+    guestPhone: String,
+    currency: String,
+    orders: [{ orderNumber: String, items: [{ name: String, quantity: Number, unitPrice: Number, amount: Number, specialInstructions: String }] }]
+  },
   eventSnapshot: {
     type: eventInvoiceSnapshotSchema
   },
@@ -217,6 +227,7 @@ invoiceSchema.pre("save", function(next) {
 // Property-scoped indexes for billing and accounting queries
 invoiceSchema.index({ property: 1, paymentStatus: 1, invoiceDate: 1 });
 invoiceSchema.index({ property: 1, reservation: 1 });
+invoiceSchema.index({ property: 1, diningSession: 1 }, { unique: true, partialFilterExpression: { diningSession: { $type: "objectId" } } });
 invoiceSchema.index({ eventBooking: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model("Invoice", invoiceSchema);

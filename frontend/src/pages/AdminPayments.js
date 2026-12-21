@@ -1,5 +1,5 @@
 // frontend/src/pages/AdminPayments.js
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   FaCreditCard, 
   FaSearch, 
@@ -8,6 +8,7 @@ import {
   FaCheckCircle, 
   FaClock, 
   FaTimesCircle, 
+  FaTimes,
   FaUndo, 
   FaEye, 
   FaPrint, 
@@ -23,6 +24,7 @@ import { paymentAPI, propertyAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'react-toastify';
 import '../components/PaymentModal.css';
+import './AdminPayments.css';
 
 const AdminPayments = () => {
   const { user } = useAuth();
@@ -45,6 +47,8 @@ const AdminPayments = () => {
   const [refundModalPayment, setRefundModalPayment] = useState(null);
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('');
+  const [refundReference, setRefundReference] = useState('');
+  const refundKeyRef = useRef(null);
   const [processingRefund, setProcessingRefund] = useState(false);
 
   useEffect(() => {
@@ -118,6 +122,8 @@ const AdminPayments = () => {
     const maxRefundable = payment.amount - (payment.refundAmount || 0);
     setRefundAmount(maxRefundable);
     setRefundReason('');
+    setRefundReference('');
+    refundKeyRef.current = `refund-${payment._id}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   };
 
   const handleSubmitRefund = async (e) => {
@@ -135,11 +141,14 @@ const AdminPayments = () => {
       setProcessingRefund(true);
       const res = await paymentAPI.processRefund(refundModalPayment._id, {
         amount: num,
-        reason: refundReason || 'Guest cancellation refund'
+        reason: refundReason || 'Guest cancellation refund',
+        reference: refundReference.trim() || undefined,
+        idempotencyKey: refundKeyRef.current
       });
 
       toast.success(res.data?.message || 'Refund successfully processed');
       setRefundModalPayment(null);
+      refundKeyRef.current = null;
       if (selectedPayment?._id === refundModalPayment._id) {
         setSelectedPayment(res.data?.payment || null);
       }
@@ -155,28 +164,28 @@ const AdminPayments = () => {
     switch (status) {
       case 'completed':
         return (
-          <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#ECFDF5', color: '#065F46', border: '1px solid #A7F3D0' }}>
+          <span className="dining-payment-status is-success">
             <FaCheckCircle size={11} /> Completed
           </span>
         );
       case 'pending':
       case 'processing':
         return (
-          <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#FFFBEB', color: '#B45309', border: '1px solid #FDE68A' }}>
+          <span className="dining-payment-status is-pending">
             <FaClock size={11} /> Pending
           </span>
         );
       case 'posted_to_folio':
-        return <span className="badge badge-info">Posted to folio</span>;
+        return <span className="dining-payment-status is-info">Posted to folio</span>;
       case 'partially_refunded':
         return (
-          <span className="badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#F1F5F9', color: '#475569', border: '1px solid #CBD5E1' }}>
+          <span className="dining-payment-status is-partial">
             <FaUndo size={11} /> Partial Refund
           </span>
         );
       case 'refunded':
         return (
-          <span className="badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#FEF2F2', color: '#991B1B', border: '1px solid #FECACA' }}>
+          <span className="dining-payment-status is-refunded">
             <FaUndo size={11} /> Refunded
           </span>
         );
@@ -184,7 +193,7 @@ const AdminPayments = () => {
       case 'failed':
       default:
         return (
-          <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#FEF2F2', color: '#B91C1C', border: '1px solid #FCA5A5' }}>
+          <span className="dining-payment-status is-failed">
             <FaTimesCircle size={11} /> {status}
           </span>
         );
@@ -193,12 +202,12 @@ const AdminPayments = () => {
 
   const getPurposeIcon = (purpose) => {
     switch (purpose) {
-      case 'room_booking': return <FaBed style={{ color: '#1E3A8A' }} />;
+      case 'room_booking': return <FaBed className="dining-purpose-icon is-room" />;
       case 'restaurant_order':
-      case 'restaurant_dining': return <FaUtensils style={{ color: '#D97706' }} />;
-      case 'event_booking': return <FaGlassCheers style={{ color: '#B68C48' }} />;
-      case 'invoice_settlement': return <FaFileInvoiceDollar style={{ color: '#059669' }} />;
-      default: return <FaCreditCard style={{ color: '#64748B' }} />;
+      case 'restaurant_dining': return <FaUtensils className="dining-purpose-icon is-dining" />;
+      case 'event_booking': return <FaGlassCheers className="dining-purpose-icon is-event" />;
+      case 'invoice_settlement': return <FaFileInvoiceDollar className="dining-purpose-icon is-invoice" />;
+      default: return <FaCreditCard className="dining-purpose-icon" />;
     }
   };
 
@@ -216,140 +225,116 @@ const AdminPayments = () => {
   const canRefund = ['admin', 'finance', 'super_admin'].includes(user?.role);
 
   return (
-    <div className="pms-page-container" style={{ padding: '1.5rem 2rem', fontFamily: "'Poppins', sans-serif" }}>
+    <main className="pms-page-container dining-payments-page">
       {/* Page Title & Topbar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+      <header className="dining-payments-header">
         <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 600, color: 'var(--c-forest-deep, #162E24)', margin: 0 }}>
+          <h1>
             Payment Transactions & Settlement
           </h1>
-          <p style={{ color: '#64748B', fontSize: '0.875rem', margin: '0.25rem 0 0 0' }}>
+          <p>
             Authoritative financial records verified with PayHere Payment Gateway.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+        <div className="dining-payments-header-actions">
           <button
             type="button"
             className="btn btn-outline-secondary"
             onClick={fetchData}
             disabled={loading}
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}
           >
             <FaSync className={loading ? 'fa-spin' : ''} />
             <span>Refresh</span>
           </button>
         </div>
-      </div>
+      </header>
 
       {/* KPI Overview Cards */}
       {analytics?.summary && (
-        <div style={{ 
-          display: 'grid', 
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', 
-          gap: '1rem', 
-          marginBottom: '2rem' 
-        }}>
+        <section className="dining-payment-kpis" aria-label="Payment summary">
           {/* Confirmed Revenue */}
-          <div style={{ background: '#FFFFFF', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #E2E8F0', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
+          <article className="dining-payment-kpi is-confirmed">
+            <div className="dining-payment-kpi-label">
               Confirmed Revenue (Gross)
             </div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#162E24', marginTop: '0.35rem' }}>
+            <div className="dining-payment-kpi-value">
               Rs. {Number(analytics.summary.totalConfirmedRevenue || 0).toLocaleString()}
             </div>
-            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.2rem' }}>
+            <div className="dining-payment-kpi-note">
               {analytics.summary.totalConfirmedCount} confirmed transactions
             </div>
-          </div>
+          </article>
 
           {/* Net Revenue */}
-          <div style={{ background: '#FFFFFF', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #E2E8F0', borderLeft: '4px solid #B68C48' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#B68C48', textTransform: 'uppercase' }}>
+          <article className="dining-payment-kpi is-net">
+            <div className="dining-payment-kpi-label">
               Net Hospitality Revenue
             </div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#162E24', marginTop: '0.35rem' }}>
+            <div className="dining-payment-kpi-value">
               Rs. {Number(analytics.summary.netRevenue || 0).toLocaleString()}
             </div>
-            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.2rem' }}>
+            <div className="dining-payment-kpi-note">
               After deducting refunds
             </div>
-          </div>
+          </article>
 
           {/* Pending Volume */}
-          <div style={{ background: '#FFFFFF', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #E2E8F0' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#D97706', textTransform: 'uppercase' }}>
+          <article className="dining-payment-kpi is-pending">
+            <div className="dining-payment-kpi-label">
               Pending Settlements
             </div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#162E24', marginTop: '0.35rem' }}>
+            <div className="dining-payment-kpi-value">
               Rs. {Number(analytics.summary.pendingAmount || 0).toLocaleString()}
             </div>
-            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.2rem' }}>
+            <div className="dining-payment-kpi-note">
               {analytics.summary.pendingCount} checkout sessions
             </div>
-          </div>
+          </article>
 
           {/* Total Refunds */}
-          <div style={{ background: '#FFFFFF', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #E2E8F0' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#DC2626', textTransform: 'uppercase' }}>
+          <article className="dining-payment-kpi is-refunded">
+            <div className="dining-payment-kpi-label">
               Total Refunds
             </div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#991B1B', marginTop: '0.35rem' }}>
+            <div className="dining-payment-kpi-value">
               Rs. {Number(analytics.summary.totalRefundedAmount || 0).toLocaleString()}
             </div>
-            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.2rem' }}>
+            <div className="dining-payment-kpi-note">
               {analytics.summary.totalRefundedCount} processed refunds
             </div>
-          </div>
-        </div>
+          </article>
+        </section>
       )}
 
       {/* Filter & Search Bar */}
-      <div style={{ 
-        background: '#FFFFFF', 
-        borderRadius: '0.75rem', 
-        border: '1px solid #E2E8F0', 
-        padding: '1.25rem', 
-        marginBottom: '1.5rem',
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: '1rem',
-        alignItems: 'flex-end'
-      }}>
-        <form onSubmit={handleSearchSubmit} style={{ flex: '1 1 240px', display: 'flex', gap: '0.5rem' }}>
-          <div style={{ position: 'relative', width: '100%' }}>
-            <FaSearch style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
+      <section className="dining-payment-filters" aria-label="Search and filter payment transactions">
+        <form onSubmit={handleSearchSubmit} className="dining-payment-search">
+          <div className="dining-payment-search-field">
+            <FaSearch aria-hidden="true" />
             <input
               type="text"
               placeholder="Search reference, customer, or gateway ID..."
+              aria-label="Search payment reference, customer, or gateway ID"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '0.65rem 0.85rem 0.65rem 2.4rem',
-                borderRadius: '0.5rem',
-                border: '1px solid #CBD5E1',
-                fontSize: '0.875rem'
-              }}
             />
           </div>
-          <button type="submit" className="btn btn-primary" style={{ padding: '0.65rem 1rem', fontSize: '0.85rem' }}>
+          <button type="submit" className="btn btn-primary">
             Search
           </button>
         </form>
 
         {/* Status Dropdown */}
-        <div style={{ minWidth: '150px' }}>
-          <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#64748B', marginBottom: '0.25rem' }}>
+        <label className="dining-payment-filter">
             Payment Status
-          </label>
           <select
+            aria-label="Payment status"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
               setPagination(prev => ({ ...prev, page: 1 }));
             }}
-            style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.5rem', border: '1px solid #CBD5E1', fontSize: '0.875rem' }}
           >
             <option value="ALL">All Statuses</option>
             <option value="completed">Completed</option>
@@ -360,20 +345,18 @@ const AdminPayments = () => {
             <option value="failed">Failed</option>
             <option value="cancelled">Cancelled</option>
           </select>
-        </div>
+        </label>
 
         {/* Service Purpose Dropdown */}
-        <div style={{ minWidth: '170px' }}>
-          <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#64748B', marginBottom: '0.25rem' }}>
+        <label className="dining-payment-filter">
             Service Purpose
-          </label>
           <select
+            aria-label="Service purpose"
             value={purposeFilter}
             onChange={(e) => {
               setPurposeFilter(e.target.value);
               setPagination(prev => ({ ...prev, page: 1 }));
             }}
-            style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.5rem', border: '1px solid #CBD5E1', fontSize: '0.875rem' }}
           >
             <option value="ALL">All Services</option>
             <option value="room_booking">Room Reservations</option>
@@ -382,68 +365,65 @@ const AdminPayments = () => {
             <option value="event_booking">Event & Banquets</option>
             <option value="invoice_settlement">Invoices</option>
           </select>
-        </div>
+        </label>
 
         {/* Property Filter */}
         {properties.length > 1 && (
-          <div style={{ minWidth: '170px' }}>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#64748B', marginBottom: '0.25rem' }}>
+          <label className="dining-payment-filter">
               Property
-            </label>
             <select
+              aria-label="Property"
               value={selectedProperty}
               onChange={(e) => {
                 setSelectedProperty(e.target.value);
                 setPagination(prev => ({ ...prev, page: 1 }));
               }}
-              style={{ width: '100%', padding: '0.65rem 0.75rem', borderRadius: '0.5rem', border: '1px solid #CBD5E1', fontSize: '0.875rem' }}
             >
               <option value="ALL">All Properties</option>
               {properties.map(p => (
                 <option key={p._id} value={p._id}>{p.name}</option>
               ))}
             </select>
-          </div>
+          </label>
         )}
 
         <button
           type="button"
           className="btn btn-outline-secondary"
           onClick={handleResetFilters}
-          style={{ padding: '0.65rem 1rem', fontSize: '0.85rem' }}
         >
           Reset Filters
         </button>
-      </div>
+      </section>
 
       {/* Transactions Table */}
-      <div style={{ background: '#FFFFFF', borderRadius: '0.75rem', border: '1px solid #E2E8F0', overflow: 'hidden' }}>
+      <section className="dining-payment-ledger">
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '4rem 0' }}>
-            <div className="spinner" style={{ margin: '0 auto 1rem auto' }} />
-            <p style={{ color: '#64748B' }}>Loading verified transaction records...</p>
+          <div className="dining-payment-state" role="status">
+            <div className="spinner" />
+            <p>Loading verified transaction records...</p>
           </div>
         ) : payments.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '4rem 2rem' }}>
-            <FaCreditCard size={48} style={{ color: '#94A3B8', marginBottom: '1rem' }} />
-            <h3 style={{ color: '#162E24', fontWeight: 600, marginBottom: '0.5rem' }}>No Transactions Found</h3>
-            <p style={{ color: '#64748B', maxWidth: '420px', margin: '0 auto' }}>
+          <div className="dining-payment-state">
+            <FaCreditCard aria-hidden="true" />
+            <h3>No Transactions Found</h3>
+            <p>
               No payments match your selected search or filter parameters.
             </p>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="pms-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.875rem' }}>
+          <div className="dining-payment-table-wrap">
+            <table className="pms-table dining-payment-table">
               <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#475569', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  <th style={{ padding: '0.85rem 1rem' }}>Reference / ID</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Customer</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Service / Purpose</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Gateway / Method</th>
-                  <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Amount (LKR)</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Status</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Date & Time</th>
-                  <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Actions</th>
+                <tr>
+                  <th>Reference / ID</th>
+                  <th>Customer</th>
+                  <th>Service / Purpose</th>
+                  <th>Gateway / Method</th>
+                  <th>Amount (LKR)</th>
+                  <th>Status</th>
+                  <th>Date & Time</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -457,33 +437,33 @@ const AdminPayments = () => {
                   });
 
                   return (
-                    <tr key={p._id} style={{ borderBottom: '1px solid #F1F5F9', transition: 'background 0.15s ease' }}>
-                      <td style={{ padding: '0.85rem 1rem' }}>
-                        <div style={{ fontWeight: 700, color: 'var(--c-forest-deep, #162E24)' }}>
+                    <tr key={p._id}>
+                      <td>
+                        <div className="dining-payment-reference">
                           {p.paymentReference}
                         </div>
                         {p.gatewayTransactionId && (
-                          <div style={{ fontSize: '0.72rem', color: '#64748B', fontFamily: 'monospace' }}>
+                          <div className="dining-payment-meta dining-payment-code">
                             {p.gatewayTransactionId}
                           </div>
                         )}
                       </td>
 
-                      <td style={{ padding: '0.85rem 1rem' }}>
-                        <div style={{ fontWeight: 600, color: '#0F172A' }}>
+                      <td>
+                        <div className="dining-payment-customer">
                           {p.user?.name || 'Customer'}
                         </div>
-                        <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                        <div className="dining-payment-meta">
                           {p.user?.email || p.user?.phone}
                         </div>
                       </td>
 
-                      <td style={{ padding: '0.85rem 1rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}>
+                      <td>
+                        <div className="dining-payment-purpose">
                           {getPurposeIcon(p.purpose)}
                           <span>{formatPurposeName(p.purpose)}</span>
                         </div>
-                        <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                        <div className="dining-payment-meta">
                           {p.booking?.room ? `Room ${p.booking.room.roomNumber} (${p.booking.room.roomType})` : ''}
                           {p.restaurantReservation ? `Table Ref: ${p.restaurantReservation.confirmationNumber}` : ''}
                           {p.eventBooking ? `${p.eventBooking.venueName || 'Event Hall'}` : ''}
@@ -491,48 +471,46 @@ const AdminPayments = () => {
                         </div>
                       </td>
 
-                      <td style={{ padding: '0.85rem 1rem' }}>
-                        <div style={{ fontWeight: 600 }}>{p.gatewayMethod || p.paymentMethod || 'Online'}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{p.gateway || 'PayHere'}</div>
+                      <td>
+                        <div className="dining-payment-customer">{p.gatewayMethod || p.paymentMethod || 'Online'}</div>
+                        <div className="dining-payment-meta">{p.gateway || 'PayHere'}</div>
                       </td>
 
-                      <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                        <div style={{ fontWeight: 700, color: 'var(--c-forest-deep, #162E24)' }}>
+                      <td className="dining-payment-amount">
+                        <div className="dining-payment-reference">
                           Rs. {Number(p.amount || 0).toLocaleString()}
                         </div>
                         {p.refundAmount > 0 && (
-                          <div style={{ fontSize: '0.72rem', color: '#DC2626' }}>
+                          <div className="dining-payment-refund-note">
                             Refunded: Rs. {Number(p.refundAmount).toLocaleString()}
                           </div>
                         )}
                       </td>
 
-                      <td style={{ padding: '0.85rem 1rem' }}>
+                      <td>
                         {getStatusBadge(p.paymentStatus)}
                         {p.reconciliationRequired && <div>Reconciliation required</div>}
                       </td>
 
-                      <td style={{ padding: '0.85rem 1rem', color: '#64748B', fontSize: '0.8rem' }}>
+                      <td className="dining-payment-date">
                         {dateStr}
                       </td>
 
-                      <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                        <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
+                      <td>
+                        <div className="dining-payment-row-actions">
                           <button
                             type="button"
                             className="btn btn-outline-secondary btn-sm"
-                            style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}
                             onClick={() => setSelectedPayment(p)}
                             title="View Full Payment Record & Audit Trail"
                           >
                             <FaEye /> View
                           </button>
 
-                          {canRefund && p.purpose !== 'restaurant_order' && p.paymentStatus === 'completed' && (
+                          {canRefund && p.paymentMethod !== 'Room Folio' && ['completed', 'partially_refunded'].includes(p.paymentStatus) && (
                             <button
                               type="button"
                               className="btn btn-outline-danger btn-sm"
-                              style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }}
                               onClick={() => handleOpenRefund(p)}
                               title="Process Verified Refund"
                             >
@@ -551,11 +529,11 @@ const AdminPayments = () => {
 
         {/* Pagination Bar */}
         {pagination.pages > 1 && (
-          <div style={{ padding: '1rem', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: '#64748B' }}>
+          <div className="dining-payment-pagination">
+            <span>
               Showing {((pagination.page - 1) * pagination.limit) + 1} to {Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} records
             </span>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div className="dining-payment-pagination-actions">
               <button
                 type="button"
                 className="btn btn-outline-secondary btn-sm"
@@ -575,104 +553,107 @@ const AdminPayments = () => {
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       {/* Detail Modal */}
       {selectedPayment && (
-        <div className="serendib-pay-backdrop" onClick={() => setSelectedPayment(null)}>
-          <div className="serendib-pay-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '680px' }}>
+        <div className="serendib-pay-backdrop" role="presentation" onClick={() => setSelectedPayment(null)}>
+          <div className="serendib-pay-modal dining-payment-detail-modal" role="dialog" aria-modal="true" aria-labelledby="payment-detail-title" onClick={(e) => e.stopPropagation()}>
             <div className="serendib-pay-header">
               <div className="serendib-pay-header-left">
                 <div className="serendib-pay-badge-icon">
                   <FaShieldAlt />
                 </div>
                 <div>
-                  <h3 className="serendib-pay-title">Transaction Details</h3>
+                  <h3 className="serendib-pay-title" id="payment-detail-title">Transaction Details</h3>
                   <p className="serendib-pay-subtitle">Ref: {selectedPayment.paymentReference}</p>
                 </div>
               </div>
               <button
                 type="button"
                 className="serendib-pay-close-btn"
+                autoFocus
                 onClick={() => setSelectedPayment(null)}
+                aria-label="Close transaction details"
               >
                 <FaTimes />
               </button>
             </div>
 
             <div className="serendib-pay-body">
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', background: '#FFFFFF', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid #E2E8F0', fontSize: '0.875rem' }}>
+              <div className="dining-payment-detail-grid">
                 <div>
-                  <span style={{ color: '#64748B' }}>Payment Reference:</span><br />
+                  <span className="dining-payment-detail-label">Payment Reference:</span><br />
                   <strong>{selectedPayment.paymentReference}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Status:</span><br />
-                  <div style={{ marginTop: '0.2rem' }}>{getStatusBadge(selectedPayment.paymentStatus)}</div>
+                  <span className="dining-payment-detail-label">Status:</span><br />
+                  <div className="dining-payment-detail-status">{getStatusBadge(selectedPayment.paymentStatus)}</div>
                   {selectedPayment.reconciliationRequired && <p role="status">{selectedPayment.reconciliationReason || "Payment reconciliation required"}</p>}
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Customer:</span><br />
+                  <span className="dining-payment-detail-label">Customer:</span><br />
                   <strong>{selectedPayment.user?.name}</strong><br />
-                  <span style={{ fontSize: '0.8rem', color: '#64748B' }}>{selectedPayment.user?.email}</span>
+                  <span className="dining-payment-detail-label">{selectedPayment.user?.email}</span>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Authoritative Amount:</span><br />
-                  <strong style={{ fontSize: '1.1rem', color: '#162E24' }}>
+                  <span className="dining-payment-detail-label">Authoritative Amount:</span><br />
+                  <strong className="dining-payment-detail-amount">
                     Rs. {Number(selectedPayment.amount || 0).toLocaleString()} {selectedPayment.currency}
                   </strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Gateway Transaction ID:</span><br />
-                  <code style={{ fontSize: '0.8rem', background: '#F1F5F9', padding: '0.2rem 0.4rem', borderRadius: '0.25rem' }}>
+                  <span className="dining-payment-detail-label">Gateway Transaction ID:</span><br />
+                  <code className="dining-payment-detail-code">
                     {selectedPayment.gatewayTransactionId || selectedPayment.transactionId || 'Pending'}
                   </code>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Gateway Method:</span><br />
+                  <span className="dining-payment-detail-label">Gateway Method:</span><br />
                   <strong>{selectedPayment.gatewayMethod || selectedPayment.paymentMethod || 'Online'}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Payment Purpose:</span><br />
-                  <strong style={{ textTransform: 'capitalize' }}>{selectedPayment.purpose?.replace('_', ' ')}</strong>
+                  <span className="dining-payment-detail-label">Payment Purpose:</span><br />
+                  <strong className="dining-payment-detail-purpose">{selectedPayment.purpose?.replace('_', ' ')}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Confirmation Date:</span><br />
+                  <span className="dining-payment-detail-label">Confirmation Date:</span><br />
                   <strong>{selectedPayment.confirmedAt ? new Date(selectedPayment.confirmedAt).toLocaleString() : 'Pending confirmation'}</strong>
                 </div>
               </div>
 
               {/* Refund Info if exists */}
               {selectedPayment.refundAmount > 0 && (
-                <div style={{ background: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: '0.75rem', padding: '1rem', fontSize: '0.85rem', color: '#991B1B' }}>
+                <div className="dining-payment-refund-summary">
                   <strong>Refund Processed:</strong> Rs. {Number(selectedPayment.refundAmount).toLocaleString()}<br />
                   <strong>Reason:</strong> {selectedPayment.refundReason || 'N/A'}<br />
                   <strong>Processed By:</strong> {selectedPayment.refundedBy?.name || 'Staff'}<br />
                   <strong>Date:</strong> {selectedPayment.refundDate ? new Date(selectedPayment.refundDate).toLocaleString() : 'N/A'}
                 </div>
               )}
+              {!!selectedPayment.refundHistory?.length && <div><h4>Refund and reversal history</h4><ul>{selectedPayment.refundHistory.map((refund, index) => <li key={`${refund.idempotencyKey}-${index}`}>{new Date(refund.refundedAt).toLocaleString()} · Rs. {Number(refund.amount).toLocaleString()} · {refund.reason}{refund.reference ? ` · Ref ${refund.reference}` : ''}</li>)}</ul></div>}
 
               {/* Audit History Log */}
               {selectedPayment.auditLog && selectedPayment.auditLog.length > 0 && (
                 <div>
-                  <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#162E24', margin: '0 0 0.5rem 0' }}>
+                  <h4 className="dining-payment-audit-title">
                     Audit History & Lifecycle
                   </h4>
-                  <div style={{ background: '#F8FAFC', borderRadius: '0.75rem', border: '1px solid #E2E8F0', padding: '0.75rem', maxHeight: '180px', overflowY: 'auto' }}>
+                  <div className="dining-payment-audit-list">
                     {selectedPayment.auditLog.map((log, index) => (
-                      <div key={index} style={{ padding: '0.4rem 0', borderBottom: index < selectedPayment.auditLog.length - 1 ? '1px solid #E2E8F0' : 'none', fontSize: '0.8rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748B' }}>
-                          <strong style={{ color: '#0F172A' }}>{log.action}</strong>
+                      <div key={index} className={`dining-payment-audit-row${index === selectedPayment.auditLog.length - 1 ? ' is-last' : ''}`}>
+                        <div>
+                          <strong>{log.action}</strong>
                           <span>{new Date(log.timestamp).toLocaleString()}</span>
                         </div>
-                        {log.notes && <div style={{ color: '#475569', marginTop: '0.15rem' }}>{log.notes}</div>}
+                        {log.notes && <div className="dining-payment-audit-notes">{log.notes}</div>}
                       </div>
                     ))}
                   </div>
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+              <div className="dining-payment-modal-actions">
                 <button
                   type="button"
                   className="btn btn-outline-secondary"
@@ -688,38 +669,42 @@ const AdminPayments = () => {
 
       {/* Refund Processing Modal */}
       {refundModalPayment && (
-        <div className="serendib-pay-backdrop" onClick={() => setRefundModalPayment(null)}>
-          <div className="serendib-pay-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '520px' }}>
+        <div className="serendib-pay-backdrop" role="presentation" onClick={() => !processingRefund && setRefundModalPayment(null)}>
+          <div className="serendib-pay-modal dining-payment-refund-modal" role="dialog" aria-modal="true" aria-labelledby="payment-refund-title" onClick={(e) => e.stopPropagation()}>
             <div className="serendib-pay-header">
               <div className="serendib-pay-header-left">
-                <div className="serendib-pay-badge-icon" style={{ color: '#DC2626', background: 'rgba(220, 38, 38, 0.1)' }}>
+                <div className="serendib-pay-badge-icon dining-payment-refund-icon">
                   <FaUndo />
                 </div>
                 <div>
-                  <h3 className="serendib-pay-title">Process Payment Refund</h3>
+                  <h3 className="serendib-pay-title" id="payment-refund-title">Process Payment Refund</h3>
                   <p className="serendib-pay-subtitle">Ref: {refundModalPayment.paymentReference}</p>
                 </div>
               </div>
               <button
                 type="button"
                 className="serendib-pay-close-btn"
+                autoFocus
                 onClick={() => setRefundModalPayment(null)}
+                disabled={processingRefund}
+                aria-label="Close refund dialog"
               >
                 <FaTimes />
               </button>
             </div>
 
             <form onSubmit={handleSubmitRefund} className="serendib-pay-body">
-              <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', padding: '1rem', borderRadius: '0.75rem', fontSize: '0.85rem', color: '#92400E' }}>
-                <FaExclamationTriangle style={{ marginRight: '0.4rem' }} />
+              <div className="dining-payment-refund-warning">
+                <FaExclamationTriangle aria-hidden="true" />
                 Refunds deduct directly from verified hospitality revenue and update linked booking and folio records.
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '0.35rem' }}>
+                <label htmlFor="dining-refund-amount" className="dining-payment-form-label">
                   Refund Amount (LKR)
                 </label>
                 <input
+                  id="dining-refund-amount"
                   type="number"
                   step="0.01"
                   max={refundModalPayment.amount - (refundModalPayment.refundAmount || 0)}
@@ -727,28 +712,32 @@ const AdminPayments = () => {
                   required
                   value={refundAmount}
                   onChange={(e) => setRefundAmount(e.target.value)}
-                  style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #CBD5E1', fontSize: '1rem', fontWeight: 600 }}
                 />
-                <span style={{ fontSize: '0.75rem', color: '#64748B', display: 'block', marginTop: '0.25rem' }}>
+                <span className="dining-payment-form-help">
                   Maximum refundable: Rs. {(refundModalPayment.amount - (refundModalPayment.refundAmount || 0)).toLocaleString()}
                 </span>
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '0.35rem' }}>
+                <label htmlFor="dining-refund-reason" className="dining-payment-form-label">
                   Reason for Refund
                 </label>
                 <textarea
+                  id="dining-refund-reason"
                   rows="3"
                   required
                   placeholder="State the customer or managerial justification for this refund..."
                   value={refundReason}
                   onChange={(e) => setRefundReason(e.target.value)}
-                  style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #CBD5E1', fontSize: '0.875rem' }}
                 />
               </div>
 
-              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+              {['Card', 'PayHere'].includes(refundModalPayment.paymentMethod) && <div>
+                <label htmlFor="dining-refund-reference" className="dining-payment-form-label">External refund confirmation reference</label>
+                <input id="dining-refund-reference" required maxLength="120" value={refundReference} onChange={event => setRefundReference(event.target.value)} />
+              </div>}
+
+              <div className="dining-payment-modal-actions">
                 <button
                   type="button"
                   className="btn btn-outline-secondary"
@@ -761,7 +750,6 @@ const AdminPayments = () => {
                   type="submit"
                   className="btn btn-danger"
                   disabled={processingRefund}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
                 >
                   <FaUndo />
                   <span>{processingRefund ? 'Processing Refund...' : 'Authorize Refund'}</span>
@@ -771,7 +759,7 @@ const AdminPayments = () => {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 };
 

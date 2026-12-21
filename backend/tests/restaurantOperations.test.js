@@ -15,6 +15,7 @@ const RestaurantTable = require("../models/RestaurantTable");
 const RestaurantMenuItem = require("../models/RestaurantMenuItem");
 const RestaurantMenuCategory = require("../models/RestaurantMenuCategory");
 const RestaurantOrder = require("../models/RestaurantOrder");
+const DiningSession = require("../models/DiningSession");
 const Reservation = require("../models/Reservation");
 const GuestExpense = require("../models/GuestExpense");
 const Guest = require("../models/Guest");
@@ -31,6 +32,8 @@ process.env.PAYHERE_MERCHANT_SECRET = "isolated-webhook-test";
 let mongo, server, root, property, otherProperty, venue, secondVenue, foreignVenue, staff, customer, scopedAdmin, globalAdmin;
 let table, food, drink, unavailable, otherItem;
 let sequence = 0;
+let paymentSequence = 0;
+let orderKeySequence = 0;
 const today = () => new Date().toISOString().slice(0, 10);
 const operations = (restaurant = venue) => `/restaurants/admin/operations/${restaurant._id}`;
 
@@ -59,7 +62,7 @@ async function arrive(row) {
   return request(`${operations()}/reservations/${row._id}/arrival`, "PUT");
 }
 
-async function makeOrder(row, items = [{ menuItem: food.id, quantity: 2 }]) {
+async function makeOrder(row, items = [{ menuItem: food.id, quantity: 2 }], idempotencyKey = `restaurant-ops-order-${++orderKeySequence}`) {
   if (!row.table) {
     const assigned = await RestaurantTable.create({ property: row.property, restaurant: row.restaurant,
       tableNumber: `AUTO-${sequence}`, capacity: 4 });
@@ -70,16 +73,22 @@ async function makeOrder(row, items = [{ menuItem: food.id, quantity: 2 }]) {
   assert.equal((await arrive(row)).status, 200);
   const seated = await request(`${operations()}/reservations/${row._id}/seat`, "PUT");
   assert.equal(seated.status, 200, JSON.stringify(seated.data));
-  const response = await request(`${operations()}/reservations/${row._id}/order`, "POST", { items });
+  const response = await request(`${operations()}/reservations/${row._id}/order`, "POST", { items, idempotencyKey });
   assert.equal(response.status, 201, JSON.stringify(response.data));
   return response.data.data;
 }
 
-const pay = (order, body) => request(`${operations()}/orders/${order._id}/payment`, "POST", body);
+const pay = (order, body) => request(`${operations()}/orders/${order._id}/payment`, "POST", {
+  ...body, idempotencyKey: body.idempotencyKey || `restaurant-ops-payment-${order._id}-${++paymentSequence}`
+});
 
 before(async () => {
-  mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-  await mongoose.connect(mongo.getUri());
+  const databaseName = "restaurant_operations_integration_test";
+  mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: "wiredTiger" } });
+  await mongoose.connect(mongo.getUri(databaseName), { dbName: databaseName });
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  assert.ok(hello.setName, "test MongoDB must be running as a replica set");
+  assert.equal(hello.isWritablePrimary, true, "test replica set primary must be ready before fixtures");
   await Promise.all([RestaurantOrder.init(), Payment.init(), RestaurantReservation.init()]);
   const chain = await HotelChain.create({ name: "Operations fixture", code: "OP" });
   property = await Property.create({ chain: chain._id, name: "First property", code: "OP-1", timezone: "UTC" });
@@ -393,21 +402,30 @@ it("seats only an arrived reservation at its own available table and releases it
   assert.ok(saved.seatedAt);
   assert.equal(String(saved.seatedBy), staff.id);
   assert.equal((await RestaurantTable.findById(table._id)).status, "OCCUPIED");
+  const session = await DiningSession.findOne({ property: property._id, reservation: row._id });
+  assert.ok(session);
+  assert.equal((await request(`/restaurants/admin/reservations/${row._id}/status`, "PUT", { status: "COMPLETED" })).status, 409);
+  assert.equal((await request(`${operations()}/sessions/${session._id}`, "PUT", { action: "status", status: "AWAITING_BILL" })).status, 200);
+  assert.equal((await request(`${operations()}/sessions/${session._id}`, "PUT", { action: "status", status: "SETTLED" })).status, 200);
   const complete = await request(`/restaurants/admin/reservations/${row._id}/status`, "PUT", { status: "COMPLETED" });
   assert.equal(complete.status, 200);
   assert.equal((await RestaurantTable.findById(table._id)).status, "CLEANING");
 });
 
 it("prices multiple order lines on the server, retains snapshots and locks a paid bill", async () => {
-  const row = await makeReservation(venue, { table: table._id, paymentStatus: "Paid", paidAmount: 114 });
+  const row = await makeReservation(venue, { table: table._id, paidAmount: 114 });
   const orderPath = `${operations()}/reservations/${row._id}/order`;
   assert.equal((await request(orderPath, "POST", { items: [{ menuItem: food.id, quantity: 1 }] })).status, 409);
+  const firstRoundKey = `restaurant-ops-order-round-${row._id}`;
   const order = await makeOrder(row, [
     { menuItem: food.id, quantity: 2, unitPrice: 0.01 }, { menuItem: drink.id, quantity: 3, lineTotal: 0 }
-  ]);
+  ], firstRoundKey);
   assert.equal(order.total, 1876.5);
   assert.equal(order.tableNumber, "T1");
-  assert.equal((await request(orderPath, "POST", { items: [{ menuItem: food.id, quantity: 1 }] })).status, 409);
+  const replay = await request(orderPath, "POST", { idempotencyKey: firstRoundKey, items: [{ menuItem: food.id, quantity: 2 }, { menuItem: drink.id, quantity: 3 }] });
+  assert.equal(replay.status, 201);
+  assert.equal(String(replay.data.data._id), String(order._id));
+  assert.equal((await request(orderPath, "POST", { idempotencyKey: firstRoundKey, items: [{ menuItem: food.id, quantity: 1 }] })).status, 409);
   for (const item of [unavailable, otherItem]) {
     assert.equal((await request(orderPath, "PUT", { items: [{ menuItem: item.id, quantity: 1 }] })).status, 400);
   }
@@ -417,12 +435,14 @@ it("prices multiple order lines on the server, retains snapshots and locks a pai
   assert.equal(edit.data.data.items[0].name, "Rice");
   assert.equal(edit.data.data.total, 2375.5);
   assert.equal((await request(`${operations(secondVenue)}/orders/${order._id}`)).status, 404);
-  assert.equal((await pay(order, { method: "CASH", amount: 2376 })).status, 400);
+  assert.equal((await pay(order, { method: "CASH", amount: 2376 })).status, 409);
 
+  const paymentKey = `restaurant-ops-settlement-${order._id}`;
   const payments = await Promise.all([
-    pay(order, { method: "CASH", amount: 2375.5 }), pay(order, { method: "CASH", amount: 2375.5 })
+    pay(order, { method: "CASH", amount: 2375.5, idempotencyKey: paymentKey }), pay(order, { method: "CASH", amount: 2375.5, idempotencyKey: paymentKey })
   ]);
   assert.ok(payments.every(response => response.status === 200), JSON.stringify(payments));
+  assert.equal(String(payments[0].data.data.payment._id), String(payments[1].data.data.payment._id));
   assert.equal(await Payment.countDocuments({ restaurantOrder: order._id }), 1);
   assert.equal((await pay(order, { method: "CARD", amount: 2375.5, transactionReference: "test-ref" })).status, 409);
   assert.equal((await request(orderPath, "PUT", { items: [{ menuItem: food.id, quantity: 1 }] })).status, 409);
@@ -444,7 +464,7 @@ it("records external card references and blocks their reuse on another order", a
 
 it("validates signed PayHere callbacks and settles exactly once", async () => {
   const order = await makeOrder(await makeReservation());
-  const initiation = await pay(order, { method: "PAYHERE" });
+  const initiation = await pay(order, { method: "PAYHERE", amount: order.total });
   assert.equal(initiation.status, 200);
   assert.equal(initiation.data.data.payment.paymentStatus, "pending");
   const checkout = initiation.data.data.checkout;
@@ -461,7 +481,7 @@ it("validates signed PayHere callbacks and settles exactly once", async () => {
   const results = await Promise.all([
     request("/payments/payhere/notify", "POST", callback, null), request("/payments/payhere/notify", "POST", callback, null)
   ]);
-  assert.ok(results.every(result => result.status === 200));
+  assert.ok(results.every(result => result.status === 200), JSON.stringify(results));
   const saved = await Payment.findOne({ restaurantOrder: order._id });
   assert.equal(saved.paymentStatus, "completed");
   assert.equal(saved.auditLog.filter(entry => entry.action === "PAYHERE_COMPLETED").length, 1);
@@ -469,7 +489,7 @@ it("validates signed PayHere callbacks and settles exactly once", async () => {
 
 it("posts only eligible folio orders and excludes the postings and unpaid bills from collected sales", async () => {
   const outside = await makeOrder(await makeReservation());
-  assert.equal((await pay(outside, { method: "ROOM_FOLIO" })).status, 409);
+  assert.equal((await pay(outside, { method: "ROOM_FOLIO", amount: outside.total })).status, 409);
   const guest = await Guest.create({
     property: property._id, firstName: "Folio", lastName: "Guest", email: "folio@example.test",
     phone: "0770000000", nationality: "Sri Lankan", nationalIdType: "National ID", nationalIdNumber: "FOLIO-01"
@@ -484,9 +504,9 @@ it("posts only eligible folio orders and excludes the postings and unpaid bills 
     guestType: "Hotel Guest", hotelReservation: stay._id, reservationTotalPrice: 225
   });
   const order = await makeOrder(row);
-  const [first, second] = await Promise.all([pay(order, { method: "ROOM_FOLIO" }), pay(order, { method: "ROOM_FOLIO" })]);
-  assert.equal(first.status, 200);
-  assert.equal(second.status, 200);
+  const [first, second] = await Promise.all([pay(order, { method: "ROOM_FOLIO", amount: order.total }), pay(order, { method: "ROOM_FOLIO", amount: order.total })]);
+  assert.equal([first, second].filter(result => result.status === 200).length, 1);
+  assert.ok([first, second].every(result => [200, 409].includes(result.status)));
   assert.equal(await GuestExpense.countDocuments({ reservation: stay._id, paymentStatus: "Added to Bill" }), 1);
   assert.equal((await Payment.findOne({ restaurantOrder: order._id })).paymentStatus, "posted_to_folio");
   const sales = await request(`${operations()}/sales?from=${today()}&to=${today()}`);
@@ -601,7 +621,7 @@ it("protects legacy reservation folio charges from closed, invoiced and concurre
     const racingBooking = await makeDiningReservation(racingStay);
     const order = await makeOrder(racingBooking);
     const [payment, checkout] = await Promise.all([
-      pay(order, { method: "ROOM_FOLIO" }),
+      pay(order, { method: "ROOM_FOLIO", amount: order.total }),
       request(`/reservations/${racingStay._id}/check-out`, "PUT", {})
     ]);
     assert.ok([200, 409].includes(payment.status), JSON.stringify(payment.data));
@@ -631,7 +651,7 @@ async function signedCallback(reference, amount, code) {
 
 it("recovers food orders only after a signed terminal callback and credits a late old attempt once for reconciliation", async () => {
   const order = await makeOrder(await makeReservation());
-  const initial = await pay(order, { method: "PAYHERE" });
+  const initial = await pay(order, { method: "PAYHERE", amount: order.total });
   const reference = initial.data.data.checkout.paymentReference;
   assert.equal((await pay(order, { method: "CASH", amount: order.total })).status, 409);
   assert.equal((await signedCallback(reference, order.total + 1, -2)).status, 400);
@@ -639,7 +659,7 @@ it("recovers food orders only after a signed terminal callback and credits a lat
   assert.equal((await signedCallback(reference, order.total, -2)).status, 200);
   const bill = await request(`${operations()}/orders/${order._id}`);
   assert.equal(bill.data.data.canRecoverPayment, true);
-  const retry = await pay(order, { method: "PAYHERE" });
+  const retry = await pay(order, { method: "PAYHERE", amount: order.total });
   const newReference = retry.data.data.checkout.paymentReference;
   assert.notEqual(newReference, reference);
   assert.equal((await signedCallback(newReference, order.total, -1)).status, 200);
@@ -654,7 +674,7 @@ it("recovers food orders only after a signed terminal callback and credits a lat
   assert.equal((await RestaurantOrder.findById(order._id)).paymentReconciliationRequired, true);
   assert.equal(await Payment.countDocuments({ restaurantOrder: order._id }), 1);
   assert.deepEqual((await request(`${operations()}/sales`)).data.data.collectedSales, before);
-  assert.equal((await pay(order, { method: "PAYHERE" })).status, 409);
+  assert.equal((await pay(order, { method: "PAYHERE", amount: order.total })).status, 409);
 });
 
 it("serializes partial legacy reservation checkout and reconciles each confirmed payment exactly once", async () => {

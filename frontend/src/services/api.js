@@ -283,6 +283,8 @@ export const restaurantAPI = {
 
   getAdminReservations: (params) => api.get('/restaurants/admin/reservations', { params }),
   updateReservationStatus: (id, data) => api.put(`/restaurants/admin/reservations/${id}/status`, data),
+  rescheduleReservation: (id, data) => api.put(`/restaurants/admin/reservations/${id}/reschedule`, data),
+  createWalkIn: (restaurantId, data) => api.post(`/restaurants/admin/restaurants/${restaurantId}/walk-ins`, data),
   chargeFolio: (id, data) => api.post(`/restaurants/admin/reservations/${id}/charge-folio`, data)
 };
 
@@ -293,15 +295,72 @@ export const restaurantOperationsAPI = {
   getReservations: (id, params) => api.get(`${restaurantOperationsPath(id)}/reservations`, { params }),
   arrive: (id, reservation) => api.put(`${restaurantOperationsPath(id)}/reservations/${reservation}/arrival`),
   seat: (id, reservation) => api.put(`${restaurantOperationsPath(id)}/reservations/${reservation}/seat`),
+  createWalkIn: (id, data) => api.post(`/restaurants/admin/restaurants/${id}/walk-ins`, data),
   complete: (reservation) => api.put(`/restaurants/admin/reservations/${reservation}/status`, { status: 'COMPLETED' }),
   getMenu: (id) => api.get(`${restaurantOperationsPath(id)}/menu`),
-  saveOrder: (id, reservation, items, editing) => {
+  saveOrder: (id, reservation, items, editing, idempotencyKey) => {
     const path = `${restaurantOperationsPath(id)}/reservations/${reservation}/order`;
-    return editing ? api.put(path, { items }) : api.post(path, { items });
+    return editing ? api.put(path, { items }) : api.post(path, { items, idempotencyKey });
   },
+  rescheduleReservation: (reservationId, data) => api.put(`/restaurants/admin/reservations/${reservationId}/reschedule`, data),
   getBill: (id, order) => api.get(`${restaurantOperationsPath(id)}/orders/${order}`),
   pay: (id, order, data) => api.post(`${restaurantOperationsPath(id)}/orders/${order}/payment`, data),
-  getSales: (id, params) => api.get(`${restaurantOperationsPath(id)}/sales`, { params })
+  getSales: (id, params) => api.get(`${restaurantOperationsPath(id)}/sales`, { params }),
+  getSessions: (id, params) => api.get(`${restaurantOperationsPath(id)}/sessions`, { params }),
+  getStaff: (id) => api.get(`${restaurantOperationsPath(id)}/staff`),
+  getSession: (id, sessionId) => api.get(`${restaurantOperationsPath(id)}/sessions/${sessionId}`),
+  generateSessionInvoice: (id, sessionId) => api.post(`${restaurantOperationsPath(id)}/sessions/${sessionId}/invoice`),
+  paySession: (id, sessionId, data) => api.post(`${restaurantOperationsPath(id)}/sessions/${sessionId}/payment`, data),
+  updateSession: (id, sessionId, data) => api.put(`${restaurantOperationsPath(id)}/sessions/${sessionId}`, data),
+  getKitchenQueue: (id, params) => api.get(`${restaurantOperationsPath(id)}/kitchen`, { params }),
+  updateKitchenTicket: (id, ticketId, data) => api.put(`${restaurantOperationsPath(id)}/kitchen/${ticketId}`, data),
+  getTables: (restaurantId) => api.get('/restaurants/admin/tables', { params: { restaurantId } }),
+  updateTable: (tableId, data) => api.put(`/restaurants/admin/tables/${tableId}`, data)
+};
+
+const restaurantCostPath = '/restaurants/admin/cost-management';
+export const restaurantCostAPI = {
+  dashboard: (params) => api.get(`${restaurantCostPath}/dashboard`, { params }),
+  reconciliation: () => api.get(`${restaurantCostPath}/reconciliation`),
+  ingredients: (params) => api.get(`${restaurantCostPath}/ingredients`, { params }),
+  createIngredient: (data) => api.post(`${restaurantCostPath}/ingredients`, data),
+  updateIngredient: (id, data) => api.patch(`${restaurantCostPath}/ingredients/${id}`, data),
+  locations: () => api.get(`${restaurantCostPath}/stock-locations`),
+  createLocation: (data) => api.post(`${restaurantCostPath}/stock-locations`, data),
+  balances: (params) => api.get(`${restaurantCostPath}/stock-balances`, { params }),
+  lowStock: () => api.get(`${restaurantCostPath}/low-stock`),
+  expiryAlerts: (params) => api.get(`${restaurantCostPath}/expiry-alerts`, { params }),
+  movements: (params) => api.get(`${restaurantCostPath}/stock-movements`, { params }),
+  openingBalance: (data) => api.post(`${restaurantCostPath}/opening-balances`, data),
+  suppliers: () => api.get(`${restaurantCostPath}/suppliers`),
+  createSupplier: (data) => api.post(`${restaurantCostPath}/suppliers`, data),
+  updateSupplier: (id, data) => api.patch(`${restaurantCostPath}/suppliers/${id}`, data),
+  purchaseOrders: () => api.get(`${restaurantCostPath}/purchase-orders`),
+  createPurchaseOrder: (data) => api.post(`${restaurantCostPath}/purchase-orders`, data),
+  purchaseOrderAction: (id, action) => api.post(`${restaurantCostPath}/purchase-orders/${id}/${action}`),
+  createReceipt: (data) => api.post(`${restaurantCostPath}/purchase-orders/${data.purchaseOrder}/receive`, data),
+  receipts: () => api.get(`${restaurantCostPath}/goods-receipts`),
+  postReceipt: (id) => api.post(`${restaurantCostPath}/goods-receipts/${id}/post`),
+  recipes: (params) => api.get(`${restaurantCostPath}/recipes`, { params }),
+  createRecipe: (data) => api.post(`${restaurantCostPath}/recipes`, data),
+  approveRecipe: (id) => api.post(`${restaurantCostPath}/recipes/${id}/approve`),
+  costAnalysis: (id, params) => api.get(`${restaurantCostPath}/menu-items/${id}/cost-analysis`, { params }),
+  requirements: (orderId, params) => api.get(`${restaurantCostPath}/orders/${orderId}/ingredient-requirements`, { params }),
+  fulfillments: (orderId) => api.get(`${restaurantCostPath}/orders/${orderId}/fulfillments`),
+  fulfillLine: (orderId, data) => api.post(`${restaurantCostPath}/orders/${orderId}/fulfillments`, data),
+  waste: () => api.get(`${restaurantCostPath}/waste`),
+  createWaste: (data) => api.post(`${restaurantCostPath}/waste`, data),
+  approveWaste: (id) => api.post(`${restaurantCostPath}/waste/${id}/approve`),
+  adjustments: () => api.get(`${restaurantCostPath}/adjustments`),
+  createAdjustment: (data) => api.post(`${restaurantCostPath}/adjustments`, data),
+  approveAdjustment: (id) => api.post(`${restaurantCostPath}/adjustments/${id}/approve`),
+  transfers: () => api.get(`${restaurantCostPath}/transfers`),
+  createTransfer: (data) => api.post(`${restaurantCostPath}/transfers`, data),
+  approveTransfer: (id) => api.post(`${restaurantCostPath}/transfers/${id}/approve`),
+  budgets: () => api.get(`${restaurantCostPath}/budgets`),
+  saveBudget: (data) => api.post(`${restaurantCostPath}/budgets`, data),
+  operatingExpenses: () => api.get(`${restaurantCostPath}/operating-expenses`),
+  createOperatingExpense: (data) => api.post(`${restaurantCostPath}/operating-expenses`, data)
 };
 
 // Hotel Event Management API

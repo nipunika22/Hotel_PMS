@@ -1,0 +1,24 @@
+const express = require("express");
+const router = express.Router();
+const { protect, authorize } = require("../middleware/auth");
+const requireDepartmentPermission = require("../middleware/requireDepartmentPermission");
+const c = require("../controllers/restaurantCostController");
+
+router.use(protect, authorize("admin", "manager", "staff", "finance"), requireDepartmentPermission("dining.costs"));
+router.get("/dashboard", c.dashboard);
+router.get("/reconciliation", c.reconciliation);
+router.get("/ingredients", c.listIngredients); router.post("/ingredients", c.createIngredient); router.patch("/ingredients/:id", c.updateIngredient);
+router.get("/stock-locations", c.listLocations); router.post("/stock-locations", c.createLocation);
+router.get("/stock-balances", c.listBalances); router.get("/low-stock", c.lowStock); router.get("/expiry-alerts", c.expiryAlerts); router.get("/stock-movements", c.movements); router.post("/opening-balances", c.openingBalance);
+router.get("/suppliers", c.suppliers); router.post("/suppliers", c.createSupplier); router.patch("/suppliers/:id", c.updateSupplier);
+router.get("/purchase-orders", c.purchaseOrders); router.post("/purchase-orders", c.createPurchaseOrder);
+router.post("/purchase-orders/:id/:action(submit|approve|cancel|close)", c.purchaseOrderAction);
+router.post("/purchase-orders/:id/receive", c.createReceipt); router.get("/goods-receipts", c.receipts); router.post("/goods-receipts/:id/post", c.postReceipt);
+router.get("/recipes", c.recipes); router.post("/recipes", c.createRecipe); router.post("/recipes/:id/approve", c.approveRecipe); router.get("/menu-items/:id/cost-analysis", c.menuCostAnalysis);
+router.get("/orders/:orderId/ingredient-requirements", c.orderRequirements); router.get("/orders/:orderId/fulfillments", c.orderFulfillments); router.post("/orders/:orderId/fulfillments", c.fulfillOrderLine);
+router.get("/waste", c.waste); router.post("/waste", c.createWaste); router.post("/waste/:id/approve", c.approveWaste);
+router.get("/adjustments", c.adjustments); router.post("/adjustments", c.createAdjustment); router.post("/adjustments/:id/approve", c.approveAdjustment);
+router.get("/transfers", c.transfers); router.post("/transfers", c.createTransfer); router.post("/transfers/:id/approve", c.approveTransfer);
+router.get("/budgets", c.budgets); router.post("/budgets", c.saveBudget);
+router.get("/operating-expenses", c.operatingExpenses); router.post("/operating-expenses", c.createOperatingExpense);
+module.exports = router;

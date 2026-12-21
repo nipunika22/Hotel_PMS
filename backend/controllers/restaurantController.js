@@ -15,7 +15,8 @@ const Payment = require("../models/Payment");
 const { findVerifiedStay, matchesContact, hashGuestToken, createGuestToken, verifyGuestToken } = require("../services/diningGuestVerification");
 const { reservationPaymentQuery, summarizeReservationPayment, getReservationPaymentsById, canReadReservation } = require("../services/diningPaymentService");
 const { isGuestCountWithinCapacity, resolveReservationPricing } = require("../utils/diningPricing");
-const { seatReservation, completeReservation } = require("../services/diningSeatingService");
+const { seatReservation, completeReservation, assignReservationTable } = require("../services/diningSeatingService");
+const { wallClockToUtc, intervalsOverlap } = require("../services/reservationScheduling");
 
 const RESERVATION_TRANSITIONS = {
   PENDING: ["CONFIRMED", "CANCELLED", "NO_SHOW"],
@@ -35,10 +36,8 @@ function parseDiningDateTime(date, time) {
   return new Date(timestamp).toISOString().slice(0, 10) === date ? timestamp : null;
 }
 
-function isTimeConflicting(date1, time1, date2, time2, windowMinutes = 90) {
-  const start1 = parseDiningDateTime(date1, time1);
-  const start2 = parseDiningDateTime(date2, time2);
-  return start1 !== null && start2 !== null && Math.abs(start1 - start2) < windowMinutes * 60_000;
+function isTimeConflicting(first, second, policy = {}) {
+  return intervalsOverlap(first, second, policy);
 }
 
 function shiftDiningDate(date, days) {
@@ -59,10 +58,10 @@ function currentCapacityAllows(restaurant, bookedCovers, requestedCovers) {
   return bookedCovers + requestedCovers <= Number(restaurant.capacity || 80) * 1.2;
 }
 
-function getReservationEndTime(startTime) {
+function getReservationEndTime(startTime, durationMinutes = 90) {
   if (!/^\d{2}:\d{2}$/.test(String(startTime || ""))) return "";
   const [hours, minutes] = String(startTime).split(":").map(Number);
-  const endMinutes = hours * 60 + minutes + 90;
+  const endMinutes = hours * 60 + minutes + Number(durationMinutes || 90);
   const endHours = Math.floor(endMinutes / 60) % 24;
   const endRemainder = endMinutes % 60;
   return `${String(endHours).padStart(2, "0")}:${String(endRemainder).padStart(2, "0")}`;
@@ -423,13 +422,15 @@ exports.checkAvailability = async (req, res) => {
       const tableReservations = existingReservations.filter(
         (r) => r.table && r.table.toString() === table._id.toString()
       );
-      const hasConflict = tableReservations.some((r) => isTimeConflicting(r.date, r.time, date, time, 90));
+      const candidate = { date, time, durationMinutes: restaurant.reservationDurationMinutes || 90, schedulingTimezone: req.property?.timezone };
+      const policy = { timezone: req.property?.timezone || "Asia/Colombo", turnaroundMinutes: restaurant.reservationTurnaroundMinutes ?? 15 };
+      const hasConflict = tableReservations.some((r) => isTimeConflicting(r, candidate, policy));
       return !hasConflict;
     });
 
     // Also calculate overall restaurant capacity covers booked
     const totalBookedCovers = existingReservations
-      .filter((r) => isTimeConflicting(r.date, r.time, date, time, 90))
+      .filter((r) => isTimeConflicting(r, { date, time, durationMinutes: restaurant.reservationDurationMinutes || 90 }, { timezone: req.property?.timezone || "Asia/Colombo", turnaroundMinutes: restaurant.reservationTurnaroundMinutes ?? 15 }))
       .reduce((sum, r) => sum + (r.guestCount || 0), 0);
 
     const partySizeSupported = guests <= maxPartySize;
@@ -503,7 +504,8 @@ exports.createReservation = async (req, res) => {
       buffetSessionId,
       offerId,
       occasion = "Casual Dining",
-      specialRequests = ""
+      specialRequests = "",
+      durationMinutes: requestedDuration
     } = req.body;
 
     // 1. Validation
@@ -532,6 +534,11 @@ exports.createReservation = async (req, res) => {
       return res.status(404).json({ error: "Restaurant not found in this property" });
     }
 
+    const bookingDuration = Number(requestedDuration ?? restaurant.reservationDurationMinutes ?? 90);
+    if (!Number.isInteger(bookingDuration) || bookingDuration < 15 || bookingDuration > 480) return res.status(400).json({ error: "Reservation duration must be between 15 and 480 minutes" });
+    const schedulingTimezone = req.property?.timezone || "Asia/Colombo";
+    const startsAt = wallClockToUtc(date, time, schedulingTimezone);
+    if (!Number.isFinite(startsAt)) return res.status(400).json({ error: "Reservation date and time are invalid in the property timezone" });
     const maxPartySize = await getMaxPartySize(propertyId, restaurant);
     if (!isGuestCountWithinCapacity(guests, maxPartySize)) {
       return res.status(400).json({ error: `Party size exceeds this restaurant's maximum table capacity of ${maxPartySize} guests` });
@@ -589,6 +596,11 @@ exports.createReservation = async (req, res) => {
       phone: phone.trim(),
       date,
       time,
+      durationMinutes: bookingDuration,
+      turnaroundMinutes: restaurant.reservationTurnaroundMinutes ?? 15,
+      startsAt: new Date(startsAt),
+      endsAt: new Date(startsAt + bookingDuration * 60_000),
+      schedulingTimezone,
       guestCount: guests,
       pricePerGuest,
       pricingType,
@@ -645,7 +657,7 @@ exports.createReservation = async (req, res) => {
         status: { $in: ["PENDING", "CONFIRMED", "SEATED"] }
       }).session(session);
       const currentCovers = existingReservations
-        .filter(row => isTimeConflicting(row.date, row.time, date, time, 90))
+        .filter(row => isTimeConflicting(row, reservationData, { timezone: schedulingTimezone, turnaroundMinutes: restaurant.reservationTurnaroundMinutes ?? 15 }))
         .reduce((sum, row) => sum + row.guestCount, 0);
       if (!currentCapacityAllows(currentRestaurant, currentCovers, guests)) {
         throw Object.assign(new Error("Restaurant is fully booked for the selected date and time window. Please choose another time."), { statusCode: 409 });
@@ -653,7 +665,7 @@ exports.createReservation = async (req, res) => {
 
       const hasNoConflict = table => !existingReservations.some(row =>
         row.table && String(row.table) === String(table._id) &&
-        isTimeConflicting(row.date, row.time, date, time, 90)
+        isTimeConflicting(row, reservationData, { timezone: schedulingTimezone, turnaroundMinutes: restaurant.reservationTurnaroundMinutes ?? 15 })
       );
       const preferredTable = seatingPreference && seatingPreference !== "Any"
         ? candidateTables.find(table => table.location === seatingPreference && hasNoConflict(table))
@@ -921,7 +933,7 @@ exports.createRestaurant = async (req, res) => {
   try {
     const propertyId = req.propertyId;
     if (!validateTagline(req.body)) return res.status(400).json({ error: "Tagline must be a string of at most 160 characters" });
-    const allowedFields = ["name", "slug", "tagline", "description", "cuisine", "restaurantType", "location", "openingHours", "contactPhone", "contactEmail", "heroImage", "images", "capacity", "reservationPricePerGuest", "reservationPriceCurrency", "active"];
+    const allowedFields = ["name", "slug", "tagline", "description", "cuisine", "restaurantType", "location", "openingHours", "contactPhone", "contactEmail", "heroImage", "images", "capacity", "reservationPricePerGuest", "reservationPriceCurrency", "reservationDurationMinutes", "reservationTurnaroundMinutes", "active"];
     const data = Object.fromEntries(Object.entries(req.body).filter(([key]) => allowedFields.includes(key)));
     data.property = propertyId;
 
@@ -952,7 +964,7 @@ exports.updateRestaurant = async (req, res) => {
     const { id } = req.params;
 
     if (!validateTagline(req.body)) return res.status(400).json({ error: "Tagline must be a string of at most 160 characters" });
-    const allowedFields = ["name", "slug", "tagline", "description", "cuisine", "restaurantType", "location", "openingHours", "contactPhone", "contactEmail", "heroImage", "images", "capacity", "reservationPricePerGuest", "reservationPriceCurrency", "active"];
+    const allowedFields = ["name", "slug", "tagline", "description", "cuisine", "restaurantType", "location", "openingHours", "contactPhone", "contactEmail", "heroImage", "images", "capacity", "reservationPricePerGuest", "reservationPriceCurrency", "reservationDurationMinutes", "reservationTurnaroundMinutes", "active"];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([key]) => allowedFields.includes(key)));
     const restaurant = await Restaurant.findOneAndUpdate(
       { _id: id, property: propertyId },
@@ -1037,6 +1049,11 @@ exports.updateTable = async (req, res) => {
   try {
     const propertyId = req.propertyId;
     const { id } = req.params;
+    if (req.body?.status && !["AVAILABLE", "RESERVED", "OCCUPIED", "CLEANING", "OUT_OF_SERVICE"].includes(req.body.status)) return res.status(400).json({ error: "Invalid table status" });
+    if (req.body?.status && ["CLEANING", "OUT_OF_SERVICE", "AVAILABLE"].includes(req.body.status)) {
+      const active = await RestaurantReservation.exists({ property: propertyId, table: id, status: "SEATED" });
+      if (active && req.body.status !== "OCCUPIED") return res.status(409).json({ error: "A seated guest is using this table" });
+    }
     const table = await RestaurantTable.findOneAndUpdate(
       { _id: id, property: propertyId },
       req.body,
@@ -1432,7 +1449,7 @@ exports.getAdminReservations = async (req, res) => {
     }
 
     const reservations = await RestaurantReservation.find(query)
-      .populate("restaurant", "name slug")
+      .populate("restaurant", "name slug reservationDurationMinutes reservationTurnaroundMinutes")
       .populate("table", "tableNumber capacity location")
       .populate("buffetSession", "name mealPeriod")
       .populate("offer", "title")
@@ -1458,7 +1475,7 @@ exports.getAdminReservations = async (req, res) => {
     const enrichedReservations = reservations
       .map(reservation => ({
         ...reservation,
-        endTime: getReservationEndTime(reservation.time),
+        endTime: getReservationEndTime(reservation.time, reservation.durationMinutes || reservation.restaurant?.reservationDurationMinutes || 90),
         ...summarizeReservationPayment(reservation, paymentsByReservation.get(String(reservation._id)) || []),
           type: "dining",
           source: "restaurant_dining"
@@ -1484,13 +1501,19 @@ exports.updateReservationStatus = async (req, res) => {
     const allowedStatuses = Object.keys(RESERVATION_TRANSITIONS);
     if (status && !allowedStatuses.includes(status)) return res.status(400).json({ error: "Invalid reservation status" });
 
-    const reservation = await RestaurantReservation.findOne({ _id: id, property: propertyId });
+    let reservation = await RestaurantReservation.findOne({ _id: id, property: propertyId });
     if (!reservation) {
       return res.status(404).json({ error: "Reservation not found" });
     }
 
     if (status && !validReservationTransition(reservation.status, status)) {
       return res.status(409).json({ error: `Reservation cannot transition from ${reservation.status} to ${status}` });
+    }
+
+    if (tableId) {
+      if (!mongoose.isObjectIdOrHexString(tableId)) return res.status(400).json({ error: "Invalid table ID" });
+      if (status && !["PENDING", "CONFIRMED"].includes(status)) return res.status(409).json({ error: "Table reassignment must be saved separately before this status transition" });
+      reservation = await assignReservationTable({ property: propertyId, reservationId: reservation._id, tableId, userId: req.user.id, timezone: req.property?.timezone });
     }
 
     if (status === "SEATED") {
@@ -1501,20 +1524,14 @@ exports.updateReservationStatus = async (req, res) => {
       return res.status(200).json({ success: true, message: "Guest seated successfully", data: seated });
     }
     if (status === "COMPLETED" && reservation.status === "SEATED") {
-      const completed = await completeReservation({ property: propertyId, reservationId: reservation._id });
+      const completed = await completeReservation({ property: propertyId, reservationId: reservation._id, userId: req.user.id });
       return res.status(200).json({ success: true, message: "Reservation completed successfully", data: completed });
     }
 
     const updates = {};
     if (status) updates.status = status;
-    if (tableId !== undefined) {
-      if (tableId && mongoose.Types.ObjectId.isValid(tableId)) {
-        const assignedTable = await RestaurantTable.findOne({
-          _id: tableId, property: propertyId, restaurant: reservation.restaurant, active: true
-        }).select("_id").lean();
-        if (!assignedTable) return res.status(404).json({ error: "Table not found for this restaurant" });
-        updates.table = tableId;
-      } else if (!tableId) {
+    if (tableId !== undefined && !tableId) {
+      if (!tableId) {
         updates.table = undefined;
       }
     }
@@ -1544,6 +1561,67 @@ exports.updateReservationStatus = async (req, res) => {
   } catch (err) {
     console.error("updateReservationStatus error:", err);
     return res.status(err.statusCode || 400).json({ error: err.message || "Failed to update reservation" });
+  }
+};
+
+exports.createWalkIn = async (req, res) => {
+  if (!req.body?.customerName) req.body.customerName = "Walk-in Guest";
+  if (!req.body?.email || !req.body?.phone) return res.status(400).json({ error: "Walk-in contact email and phone are required" });
+  const downstream = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  const delegatedRequest = Object.create(req);
+  delegatedRequest.params = { ...req.params, id: req.params.restaurantId };
+  delegatedRequest.body = { ...req.body, guestType: req.body.guestType || "Outside Guest" };
+  await exports.createReservation(delegatedRequest, downstream);
+  if (downstream.statusCode !== 201) return res.status(downstream.statusCode).json(downstream.body);
+  const reservation = await RestaurantReservation.findOneAndUpdate(
+    { _id: downstream.body.data._id, property: req.propertyId, status: "CONFIRMED" },
+    { $set: { arrivalStatus: "ARRIVED", arrivedAt: new Date(), arrivedBy: req.user.id } },
+    { new: true, runValidators: true }
+  ).populate("table", "tableNumber capacity location");
+  return res.status(201).json({ success: true, data: reservation });
+};
+
+exports.rescheduleReservation = async (req, res) => {
+  try {
+    const property = req.propertyId;
+    const id = req.params.id;
+    const { date, time, guestCount, tableId, specialRequests } = req.body || {};
+    if (!date || !time || !Number.isSafeInteger(Number(guestCount)) || Number(guestCount) < 1 || parseDiningDateTime(date, time) === null) {
+      return res.status(400).json({ error: "Valid date, time, and guest count are required" });
+    }
+    if (tableId && !mongoose.isObjectIdOrHexString(tableId)) return res.status(400).json({ error: "Invalid table ID" });
+    const updated = await mongoose.connection.transaction(async session => {
+      const current = await RestaurantReservation.findOne({ _id: id, property }).session(session);
+      if (!current) throw Object.assign(new Error("Reservation not found"), { statusCode: 404 });
+      if (!["PENDING", "CONFIRMED"].includes(current.status) || current.arrivalStatus === "ARRIVED") throw Object.assign(new Error("Only future, not-arrived reservations can be rescheduled"), { statusCode: 409 });
+      const restaurant = await Restaurant.findOneAndUpdate({ _id: current.restaurant, property, active: true }, { $inc: { reservationAllocationVersion: 1 } }, { new: true, session });
+      if (!restaurant) throw Object.assign(new Error("Restaurant is unavailable"), { statusCode: 404 });
+      const timezone = req.property?.timezone || current.schedulingTimezone || "Asia/Colombo";
+      const durationMinutes = current.durationMinutes || restaurant.reservationDurationMinutes || 90;
+      const turnaroundMinutes = current.turnaroundMinutes ?? restaurant.reservationTurnaroundMinutes ?? 15;
+      const start = wallClockToUtc(date, time, timezone);
+      const candidate = { date, time, startsAt: new Date(start), durationMinutes, turnaroundMinutes, schedulingTimezone: timezone };
+      const table = tableId ? await RestaurantTable.findOne({ _id: tableId, property, restaurant: current.restaurant, active: true }).session(session) : null;
+      if (tableId && !table) throw Object.assign(new Error("Table not found for this restaurant and property"), { statusCode: 404 });
+      const targetTableId = tableId || current.table;
+      if (targetTableId) {
+        const target = table || await RestaurantTable.findOne({ _id: targetTableId, property, restaurant: current.restaurant, active: true }).session(session);
+        if (!target || ["CLEANING", "OUT_OF_SERVICE"].includes(target.status)) throw Object.assign(new Error("Table is unavailable"), { statusCode: 409 });
+        if (target.capacity < Number(guestCount)) throw Object.assign(new Error("Table capacity is below guest count"), { statusCode: 409 });
+        const other = await RestaurantReservation.find({ _id: { $ne: current._id }, property, restaurant: current.restaurant, table: target._id, date: { $gte: shiftDiningDate(date, -1), $lte: shiftDiningDate(date, 1) }, status: { $in: ["PENDING", "CONFIRMED", "SEATED"] } }).session(session).lean();
+        if (other.some(row => intervalsOverlap(row, candidate, { timezone, turnaroundMinutes: restaurant.reservationTurnaroundMinutes ?? 15 }))) throw Object.assign(new Error("Table has an overlapping active reservation"), { statusCode: 409 });
+      }
+      const changes = { date: { from: current.date, to: date }, time: { from: current.time, to: time }, guestCount: { from: current.guestCount, to: Number(guestCount) }, table: { from: String(current.table || ""), to: String(targetTableId || "") } };
+      current.date = date; current.time = time; current.guestCount = Number(guestCount); current.table = targetTableId;
+      current.startsAt = new Date(start); current.endsAt = new Date(start + durationMinutes * 60000); current.durationMinutes = durationMinutes; current.turnaroundMinutes = turnaroundMinutes; current.schedulingTimezone = timezone;
+      if (specialRequests !== undefined) current.specialRequests = String(specialRequests).slice(0, 1000);
+      current.modificationHistory.push({ changedBy: req.user.id, changes });
+      await current.save({ session });
+      return current;
+    });
+    return res.json({ success: true, data: updated });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : "Failed to reschedule reservation" });
   }
 };
 

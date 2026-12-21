@@ -17,6 +17,7 @@ const {
 } = require("../services/payhereService");
 const paymentService = require("../services/paymentService");
 const { initiateReservationPayment, applyDiningCallback, recordDiningAmountMismatch, canReadReservation } = require("../services/diningPaymentService");
+const { refundRestaurantPayment } = require("../services/restaurantRefundService");
 
 function canReadRestaurantOrderPayments(req) {
   return !!req.propertyId &&
@@ -789,15 +790,23 @@ exports.getFinancialAnalytics = async (req, res) => {
  */
 exports.processRefund = async (req, res) => {
   const { id } = req.params;
-  const { amount, reason } = req.body;
+  const { amount, reason, reference, idempotencyKey } = req.body;
 
   try {
-    const payment = await Payment.findById(id);
+    const payment = await Payment.findOne(buildPropertyFilter(req, { _id: id }));
     if (!payment) {
       return res.status(404).json({ error: "Payment not found" });
     }
     if (payment.purpose === "restaurant_order") {
-      return res.status(409).json({ error: "Restaurant order settlements require their dedicated workflow" });
+      try {
+        const result = await refundRestaurantPayment({ paymentId: id, property: req.propertyId || payment.property, userId: req.user.id, amount, reason, reference, idempotencyKey });
+        return res.json({ message: "Restaurant payment refund recorded", ...result });
+      } catch (serviceError) {
+        if (serviceError.statusCode || serviceError.code === 11000) {
+          return res.status(serviceError.statusCode || 409).json({ error: serviceError.message });
+        }
+        throw serviceError;
+      }
     }
 
 

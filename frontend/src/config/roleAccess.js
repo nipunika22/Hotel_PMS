@@ -3,7 +3,7 @@ const SUPER_ADMIN_ROLE = 'super_admin';
 const DEPARTMENT_PERMISSION_OPTIONS = Object.freeze({
   rooms: Object.freeze(['rooms']),
   reservations: Object.freeze(['reservations']),
-  dining: Object.freeze(['dining', 'offers.dining']),
+  dining: Object.freeze(['dining', 'dining.costs', 'offers.dining']),
   events: Object.freeze(['events'])
 });
 
@@ -47,17 +47,18 @@ const DEPARTMENT_NAVIGATION = Object.freeze([
     title: 'Room Management',
     items: Object.freeze([
       Object.freeze({ path: '/rooms/dashboard', label: 'Room Dashboard', route: 'roomDashboard', permission: 'rooms', icon: 'rooms' }),
-      Object.freeze({ path: '/rooms', label: 'Rooms', route: 'rooms', permission: 'rooms', icon: 'rooms' }),
-      Object.freeze({ path: '/reservations', label: 'Reservations', route: 'reservations', permission: 'reservations', icon: 'reservations' }),
-      Object.freeze({ path: '/guests', label: 'Guest Profiles', route: 'guests', permission: 'reservations', icon: 'guests' })
+      Object.freeze({ path: '/rooms', activePaths: Object.freeze(['/rooms', '/rooms/new', '/rooms/:id/edit']), label: 'Rooms', route: 'rooms', permission: 'rooms', icon: 'rooms' }),
+      Object.freeze({ path: '/reservations', activePaths: Object.freeze(['/reservations', '/reservations/new', '/reservations/:id', '/reservations/:id/edit']), label: 'Reservations', route: 'reservations', permission: 'reservations', icon: 'reservations' }),
+      Object.freeze({ path: '/guests', activePaths: Object.freeze(['/guests', '/guests/:id', '/guests/:id/edit']), label: 'Guest Profiles', route: 'guests', permission: 'reservations', icon: 'guests' })
     ])
   }),
   Object.freeze({
     title: 'Restaurant Management',
     items: Object.freeze([
       Object.freeze({ path: '/admin/restaurants/dashboard', label: 'Restaurant Dashboard', route: 'restaurantDashboard', permission: 'dining', icon: 'dining' }),
-      Object.freeze({ path: '/admin/restaurants', label: 'Restaurants & Dining', route: 'restaurants', permission: 'dining', icon: 'dining' }),
-      Object.freeze({ path: '/admin/menu-management', label: 'Menu Management', route: 'restaurants', permission: 'dining', icon: 'dining' }),
+      Object.freeze({ path: '/admin/restaurants/cost-management', label: 'Restaurant Cost Management', route: 'restaurantDashboard', permission: 'dining.costs', icon: 'dining' }),
+      Object.freeze({ path: '/admin/restaurants', activePaths: Object.freeze(['/admin/restaurants', '/admin/restaurants/operations/:restaurantId']), label: 'Restaurants & Dining', route: 'restaurants', permission: 'dining', icon: 'dining' }),
+      Object.freeze({ path: '/admin/menu-management', activePaths: Object.freeze(['/admin/menu-management', '/admin/menu-management/:restaurantId']), label: 'Menu Management', route: 'restaurants', permission: 'dining', icon: 'dining' }),
       Object.freeze({ path: '/admin/dining-offers', label: 'Restaurant & Dining Offers', route: 'diningOffers', permission: ['dining', 'offers.dining'], icon: 'diningOffers' })
     ])
   }),

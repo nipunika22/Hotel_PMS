@@ -65,6 +65,11 @@ const restaurantReservationSchema = new mongoose.Schema({
     type: String,
     required: true // Format: "HH:MM" e.g., "19:30"
   },
+  durationMinutes: { type: Number, min: 15, max: 480 },
+  turnaroundMinutes: { type: Number, min: 0, max: 240 },
+  startsAt: { type: Date, index: true },
+  endsAt: { type: Date },
+  schedulingTimezone: { type: String, trim: true },
   guestCount: {
     type: Number,
     required: true,
@@ -167,6 +172,7 @@ const restaurantReservationSchema = new mongoose.Schema({
     type: String,
     default: ""
   },
+  modificationHistory: [{ changedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, changedAt: { type: Date, default: Date.now }, changes: { type: mongoose.Schema.Types.Mixed } }],
   createdAt: {
     type: Date,
     default: Date.now

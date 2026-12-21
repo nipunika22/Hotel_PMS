@@ -16,6 +16,8 @@ const financialExpenseSchema = new mongoose.Schema({
     enum: ["Rooms", "Events", "Restaurant", "Offers", "Administration", "Shared", "Other"],
     default: "Other"
   },
+  restaurant: { type: mongoose.Schema.Types.ObjectId, ref: "Restaurant", index: true },
+  sourceClassification: { type: String, enum: ["OPERATING_EXPENSE", "INVENTORY_PURCHASE", "OTHER"], default: "OPERATING_EXPENSE" },
   relatedEntityType: { type: String, enum: ["Reservation", "EventBooking", "RestaurantOrder", "MaintenanceTicket", "Other"] },
   relatedEntity: { type: mongoose.Schema.Types.ObjectId },
   quantity: { type: Number, min: 0.0001, default: 1 },
@@ -52,5 +54,6 @@ financialExpenseSchema.pre("validate", function() {
 
 financialExpenseSchema.index({ property: 1, expenseDate: -1 });
 financialExpenseSchema.index({ property: 1, paymentStatus: 1, expenseDate: -1 });
+financialExpenseSchema.index({ property: 1, restaurant: 1, expenseDate: -1 });
 
 module.exports = mongoose.model("FinancialExpense", financialExpenseSchema);

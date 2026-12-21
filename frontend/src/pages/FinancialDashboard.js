@@ -11,7 +11,7 @@ import {
   FaHotel,
   FaPrint
 } from 'react-icons/fa';
-import { financialAPI, propertyAPI } from '../services/api';
+import { financialAPI, propertyAPI, restaurantCostAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { ArcElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, LineElement, PointElement, Tooltip } from 'chart.js';
 import { Doughnut, Line } from 'react-chartjs-2';
@@ -92,6 +92,7 @@ const FinancialDashboard = () => {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState(null);
+  const [restaurantCostAnalytics, setRestaurantCostAnalytics] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [transactionPage, setTransactionPage] = useState(1);
   const [transactionPagination, setTransactionPagination] = useState(null);
@@ -234,6 +235,16 @@ const FinancialDashboard = () => {
       setAnalytics(res.data || null);
       setTransactions(transactionsRes.data?.transactions || []);
       setTransactionPagination(transactionsRes.data?.pagination || null);
+      if (selectedProperty !== 'ALL') {
+        try {
+          const costResponse = await restaurantCostAPI.dashboard({ startDate: s || undefined, endDate: e || undefined });
+          setRestaurantCostAnalytics(costResponse.data?.data || null);
+        } catch {
+          setRestaurantCostAnalytics(null);
+        }
+      } else {
+        setRestaurantCostAnalytics(null);
+      }
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to load financial analytics');
     } finally {
@@ -589,6 +600,24 @@ const FinancialDashboard = () => {
           </div>
         ))}
       </div>
+
+      {restaurantCostAnalytics && <section style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '0.85rem', padding: '1.25rem', margin: '0 0 2rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          <div><h2 style={{ margin: 0, color: '#162E24', fontSize: '1.1rem' }}>Restaurant Cost and Margin</h2><p style={{ margin: '.35rem 0 0', color: '#64748B', fontSize: '.82rem' }}>Inventory consumption and restaurant-level operating expenses for the selected property.</p></div>
+          <a href="/admin/restaurants/cost-management">Open cost management</a>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: '.75rem', marginTop: '1rem' }}>
+          {[
+            ['Recognized restaurant sales', restaurantCostAnalytics.recognizedRevenue],
+            ['Production COGS', restaurantCostAnalytics.foodCost],
+            ['Gross profit', restaurantCostAnalytics.grossProfit],
+            ['Restaurant operating expenses', restaurantCostAnalytics.operatingExpenses],
+            ['Room folio charges (separate)', restaurantCostAnalytics.roomFolioCharges],
+            ['Inventory valuation', restaurantCostAnalytics.inventoryValue]
+          ].map(([label, amount]) => <div key={label} style={{ padding: '.85rem', borderRadius: '.6rem', background: '#F7F9F7' }}><small style={{ color: '#64748B' }}>{label}</small><strong style={{ display: 'block', marginTop: '.35rem', color: '#162E24' }}>{analytics?.currency || 'LKR'} {Number(amount || 0).toLocaleString()}</strong></div>)}
+        </div>
+        <p style={{ margin: '.8rem 0 0', color: '#64748B', fontSize: '.78rem' }}>{restaurantCostAnalytics.revenueRecognitionBasis} This panel is property-scoped and uses the selected financial date range.</p>
+      </section>}
 
       {/* Grid: Revenue Breakdown by Purpose & Revenue by Property */}
       <div className="finance-analytics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>

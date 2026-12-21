@@ -1,0 +1,120 @@
+.restaurant-cost-page { padding-bottom: 3rem; }
+.restaurant-cost-header { display:flex; align-items:flex-start; justify-content:space-between; gap:1.5rem; margin:1.5rem 0 1.25rem; }
+.restaurant-cost-header h1 { margin:.2rem 0 .4rem; color:var(--text-primary,#17211e); }
+.restaurant-cost-header p { color:var(--text-muted,#65716c); margin:.3rem 0; }
+.restaurant-cost-eyebrow { font-size:.7rem; font-weight:800; letter-spacing:.14em; color:var(--admin-brass,var(--serendib-brass,#a98647)); }
+.restaurant-cost-tabs { display:flex; gap:.45rem; overflow:auto; border-bottom:1px solid var(--border-color,#dfe4e1); margin-bottom:1.25rem; }
+.restaurant-cost-tabs button { white-space:nowrap; border:0; border-bottom:3px solid transparent; background:transparent; padding:.75rem .9rem; color:var(--text-muted,#65716c); font-weight:700; cursor:pointer; }
+.restaurant-cost-tabs button.active { border-color:var(--serendib-brass,#a98647); color:var(--text-primary,#17211e); }
+.restaurant-cost-alert,.restaurant-cost-empty { padding:1rem 1.2rem; border-radius:10px; margin:.8rem 0; }
+.restaurant-cost-alert.error { background:#fff0ef; color:#9d2923; }.restaurant-cost-alert.success { background:#edf8f0; color:#25683a; }
+.restaurant-cost-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.9rem; }
+.restaurant-cost-kpis article,.restaurant-cost-panel { background:var(--surface,#fff); border:1px solid var(--border-color,#e3e7e4); border-radius:12px; box-shadow:0 3px 12px #14251b0a; }
+.restaurant-cost-kpis article { padding:1rem 1.1rem; display:flex; flex-direction:column; gap:.55rem; min-height:86px; }
+.restaurant-cost-kpis span { color:var(--text-muted,#66716c); font-size:.82rem; }.restaurant-cost-kpis strong { font-size:1.3rem; color:var(--text-primary,#17211e); }
+.restaurant-cost-note { color:var(--text-muted,#68736e); font-size:.86rem; line-height:1.55; margin:1rem 0; }
+.restaurant-cost-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; align-items:start; }
+.restaurant-cost-panel { padding:1.15rem; min-width:0; }.restaurant-cost-panel.wide { grid-column:1/-1; }
+.restaurant-cost-panel h2 { font-size:1.08rem; margin:0 0 .9rem; color:var(--text-primary,#17211e); }
+.restaurant-cost-panel p { color:var(--text-muted,#68736e); font-size:.88rem; }
+.cost-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; align-items:end; }
+.cost-form.inline { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.cost-form label { display:flex; flex-direction:column; gap:.35rem; color:var(--text-secondary,#49544f); font-size:.8rem; font-weight:650; }
+.cost-form input,.cost-form select,.cost-panel-title select { min-width:0; width:100%; border:1px solid var(--border-color,#d7dfda); border-radius:7px; padding:.62rem .68rem; background:#fff; color:var(--text-primary,#17211e); }
+.cost-form button,.cost-row-actions button { border:0; background:var(--serendib-forest,#245644); color:white; font-weight:700; border-radius:7px; min-height:38px; padding:.55rem .85rem; cursor:pointer; }
+.cost-form button:disabled,.cost-row-actions button:disabled { opacity:.5; cursor:not-allowed; }
+.cost-panel-title { display:flex; justify-content:space-between; align-items:center; gap:1rem; }.cost-panel-title h2 { margin-bottom:.2rem; }.cost-panel-title p { margin-top:.2rem; }
+.cost-panel-title select { max-width:220px; }
+.restaurant-cost-table-wrap { overflow:auto; width:100%; }.restaurant-cost-table-wrap table { width:100%; border-collapse:collapse; font-size:.83rem; }
+.restaurant-cost-table-wrap th,.restaurant-cost-table-wrap td { text-align:left; vertical-align:top; border-bottom:1px solid var(--border-color,#e8ece9); padding:.65rem .55rem; }
+.restaurant-cost-table-wrap th { color:var(--text-muted,#68736e); font-size:.73rem; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+.restaurant-cost-table-wrap td { color:var(--text-primary,#26332d); }
+.cost-row-actions { display:flex; flex-wrap:wrap; gap:.3rem; }.cost-row-actions button { font-size:.72rem; min-height:30px; padding:.35rem .5rem; }
+@media(max-width:1000px) { .restaurant-cost-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:720px) { .restaurant-cost-header { flex-direction:column; }.restaurant-cost-grid { grid-template-columns:1fr; }.restaurant-cost-panel.wide { grid-column:auto; }.restaurant-cost-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }.cost-form,.cost-form.inline { grid-template-columns:1fr; } }
+@media(max-width:420px) { .restaurant-cost-kpis { grid-template-columns:1fr; } }
+
+/* Shared refinement for inventory, procurement, recipe, waste and finance tabs. */
+.restaurant-cost-page { width: min(100%, 1500px); min-width: 0; margin-inline: auto; color: var(--admin-ink, #1b2b25); }
+.restaurant-cost-header { align-items: flex-end; margin: .25rem 0 1rem; }
+.restaurant-cost-header h1 { color: var(--admin-forest-deep, #102c23); font-size: clamp(1.45rem, 2.5vw, 1.9rem); letter-spacing: -.035em; }
+.restaurant-cost-header > div { min-width: 0; }
+.restaurant-cost-header > div > a { color: var(--admin-muted, #6c7c73); font-size: .8rem; font-weight: 600; }
+.restaurant-cost-header > .btn { min-height: 40px; }
+.restaurant-cost-eyebrow { margin: .65rem 0 .25rem; color: var(--admin-brass, #a98647); font-size: .67rem; }
+.restaurant-cost-tabs { gap: .2rem; margin: 0 0 1rem; border-color: var(--admin-line, #e2e9e4); scrollbar-width: thin; }
+.restaurant-cost-tabs button { min-height: 44px; padding: .65rem .8rem; color: var(--admin-muted, #6c7c73); font-size: .8rem; }
+.restaurant-cost-tabs button:hover { color: var(--admin-forest-deep, #102c23); background: #f7faf7; }
+.restaurant-cost-tabs button:focus-visible,
+.restaurant-cost-page :is(button, a, input, select, textarea):focus-visible { outline: 3px solid rgba(182, 140, 72, .5); outline-offset: 2px; }
+.restaurant-cost-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .65rem; margin-bottom: .9rem; padding: .8rem; border: 1px solid var(--admin-line, #e2e9e4); border-radius: 11px; background: var(--admin-paper, #fff); }
+.restaurant-cost-filters label { display: grid; gap: .28rem; min-width: min(100%, 150px); color: var(--admin-muted, #6c7c73); font-size: .74rem; font-weight: 650; }
+.restaurant-cost-filters input { min-height: 40px; padding: .5rem .6rem; border: 1px solid var(--admin-line, #dce4de); border-radius: 7px; background: #fff; color: var(--admin-ink, #1b2b25); font: inherit; }
+.restaurant-cost-filters button { min-height: 40px; }
+.restaurant-cost-report-toolbar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin: .15rem 0 .9rem; padding: .85rem 1rem; border: 1px solid var(--admin-line, #e2e9e4); border-radius: 11px; background: var(--admin-paper, #fff); }
+.restaurant-cost-report-heading { min-width: min(100%, 220px); }
+.restaurant-cost-report-heading h2 { margin: 0 0 .2rem; color: var(--admin-forest-deep, #102c23); font-size: 1rem; line-height: 1.35; }
+.restaurant-cost-report-heading p { margin: 0; color: var(--admin-muted, #6c7c73); font-size: .76rem; line-height: 1.45; }
+.restaurant-cost-report-toolbar .restaurant-cost-filters { flex: 1 1 auto; justify-content: flex-end; gap: .6rem; margin: 0; padding: 0; border: 0; background: transparent; }
+.restaurant-cost-report-toolbar .restaurant-cost-filters label { flex: 0 1 160px; min-width: 140px; }
+.restaurant-cost-refresh { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; min-height: 42px; padding: .55rem .9rem; border-radius: var(--radius-md, 8px); font: inherit; font-size: .82rem; font-weight: 700; white-space: nowrap; transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .16s ease; }
+.restaurant-cost-refresh:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--admin-line, #cbd8cf); }
+.restaurant-cost-refresh:disabled { opacity: .62; cursor: not-allowed; }
+.restaurant-cost-refresh-icon { flex: 0 0 auto; width: .92rem; height: .92rem; }
+.restaurant-cost-refresh-icon.is-spinning { animation: restaurant-cost-refresh-spin .8s linear infinite; }
+@keyframes restaurant-cost-refresh-spin { to { transform: rotate(360deg); } }
+.restaurant-cost-kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: .7rem; }
+.restaurant-cost-kpis article { min-width: 0; border-color: var(--admin-line, #e2e9e4); border-radius: 11px; box-shadow: 0 3px 12px rgba(23, 61, 49, .035); }
+.restaurant-cost-kpis span { line-height: 1.4; }
+.restaurant-cost-kpis strong { color: var(--admin-forest-deep, #102c23); font-size: clamp(1.05rem, 1.5vw, 1.35rem); overflow-wrap: anywhere; }
+.restaurant-cost-panel { border-color: var(--admin-line, #e2e9e4); border-radius: 12px; box-shadow: 0 3px 12px rgba(23, 61, 49, .035); }
+.restaurant-cost-panel h2 { color: var(--admin-forest-deep, #102c23); line-height: 1.35; }
+.restaurant-cost-panel p { line-height: 1.55; }
+.restaurant-cost-alert { border: 1px solid transparent; line-height: 1.5; }
+.restaurant-cost-alert.error { border-color: #f1d0cb; background: #fff7f6; color: #8f2f27; }
+.restaurant-cost-alert.success { border-color: #cfe6d4; background: #f3faf4; color: #25683a; }
+.restaurant-cost-empty { border: 1px dashed var(--admin-line, #dce4de); background: #fbfcfb; color: var(--admin-muted, #6c7c73); }
+.cost-form { align-items: end; }
+.cost-form label { gap: .3rem; color: var(--admin-muted, #5c6d62); font-size: .76rem; line-height: 1.35; }
+.cost-form :is(input, select, textarea), .cost-panel-title select { min-height: 41px; border-color: var(--admin-line, #dce4de); border-radius: 8px; font: inherit; }
+.cost-form input[type="checkbox"], .cost-form input[type="radio"] { width: 1rem; height: 1rem; min-height: 0; accent-color: var(--admin-forest, #173d31); }
+.cost-form button, .cost-row-actions button { min-height: 39px; border-radius: 8px; background: var(--admin-forest, #173d31); transition: background .16s, transform .16s; }
+.cost-form button:hover:not(:disabled), .cost-row-actions button:hover:not(:disabled) { background: var(--admin-forest-deep, #102c23); }
+.cost-form button:disabled, .cost-row-actions button:disabled { opacity: .55; }
+.cost-panel-title { align-items: flex-start; }
+.restaurant-cost-table-wrap { border: 1px solid var(--admin-line, #e2e9e4); border-radius: 9px; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.restaurant-cost-table-wrap table { min-width: 700px; }
+.restaurant-cost-table-wrap th, .restaurant-cost-table-wrap td { padding: .72rem .65rem; line-height: 1.45; overflow-wrap: anywhere; }
+.restaurant-cost-table-wrap th { background: #f7f9f7; color: var(--admin-muted, #6c7c73); font-size: .68rem; letter-spacing: .06em; }
+.restaurant-cost-table-wrap tbody tr:nth-child(even) { background: #fbfcfb; }
+.restaurant-cost-table-wrap tbody tr:hover { background: #f3f7f3; }
+.restaurant-cost-table-wrap td { color: var(--admin-ink, #1b2b25); }
+.cost-row-actions { min-width: 135px; }
+.cost-row-actions button { min-height: 34px; font-size: .73rem; }
+
+@media (max-width: 760px) {
+  .restaurant-cost-page { padding: 1rem; }
+  .restaurant-cost-header { align-items: flex-start; }
+  .restaurant-cost-header > .btn { align-self: flex-start; }
+  .restaurant-cost-filters { align-items: stretch; }
+  .restaurant-cost-filters label { flex: 1 1 calc(50% - .4rem); }
+  .restaurant-cost-filters button { align-self: flex-start; }
+  .restaurant-cost-report-toolbar { align-items: stretch; }
+  .restaurant-cost-report-heading { flex-basis: 100%; }
+  .restaurant-cost-report-toolbar .restaurant-cost-filters { justify-content: flex-start; }
+  .restaurant-cost-report-toolbar .restaurant-cost-filters label { flex: 1 1 calc(50% - .4rem); }
+  .restaurant-cost-panel { padding: .9rem; }
+  .cost-panel-title { flex-wrap: wrap; }
+  .cost-panel-title select { max-width: 100%; }
+}
+
+@media (max-width: 420px) {
+  .restaurant-cost-page { padding: .75rem; }
+  .restaurant-cost-filters label { flex-basis: 100%; }
+  .restaurant-cost-filters button { width: 100%; }
+  .restaurant-cost-report-toolbar .restaurant-cost-filters label { flex-basis: 100%; }
+  .restaurant-cost-report-toolbar .restaurant-cost-refresh { width: 100%; }
+  .restaurant-cost-kpis { grid-template-columns: 1fr; }
+  .restaurant-cost-tabs button { padding-inline: .65rem; }
+  .cost-form.inline { grid-template-columns: minmax(0, 1fr); }
+}

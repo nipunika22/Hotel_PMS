@@ -528,3 +528,35 @@
   .department-offer-details-actions { flex-wrap: wrap; padding: 1rem; }
   .department-offers-form-actions > button { flex: 1; }
 }
+
+.department-offers-page { width: min(100%, 1500px); color: var(--admin-ink, #1b2b25); }
+.department-offers-header { align-items: flex-end; }
+.department-offers-header h1,.department-offers-list-heading h2,.department-offers-form-header h2,.department-offer-details-content h2 { color: var(--admin-forest-deep, #102c23); }
+.department-offers-header p,.department-offers-list-heading p { line-height: 1.5; }
+.department-offers-eyebrow { color: var(--admin-brass, #9c7537); }
+.department-offers-primary { min-height: 42px; border-color: var(--admin-forest, #173d31); background: var(--admin-forest, #173d31); border-radius: 8px; }
+.department-offers-primary:hover:not(:disabled) { background: var(--admin-forest-deep, #102c23); }
+.department-offers-stats { gap: .75rem; }
+.department-offers-stats article,.department-offers-list { border-color: var(--admin-line, #e2e9e4); box-shadow: 0 4px 16px rgba(23,61,49,.04); }
+.department-offers-stats strong { color: var(--admin-forest-deep, #102c23); font-variant-numeric: tabular-nums; }
+.department-offers-table-wrap { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.department-offers-table { min-width: 950px; }
+.department-offers-table th { background: #f6f8f6; color: var(--admin-muted, #6c7c73); font-size: .69rem; }
+.department-offers-table td { color: var(--admin-ink, #35463c); line-height: 1.45; }
+.department-offers-table tbody tr:nth-child(even) { background: #fbfcfb; }
+.department-offers-table tbody tr:hover { background: #f2f7f3; }
+.department-offer-actions button,.department-offer-details-actions button,.department-offers-pagination button,.department-offers-form-actions > button:not(.department-offers-primary) { min-height: 38px; border-radius: 8px; }
+.department-offers-search { border-color: var(--admin-line, #dce4de); }
+.department-offers-form,.department-offer-details { border: 1px solid var(--admin-line, #e2e9e4); }
+.department-offers-form-grid :is(input:not([type="checkbox"]),select,textarea) { border-color: var(--admin-line, #dce4de); border-radius: 8px; }
+.department-offers-form-grid input[type="checkbox"] { width: 1rem; height: 1rem; accent-color: var(--admin-forest, #173d31); }
+.department-offers-page :is(button,a,input,select,textarea):focus-visible,.department-offers-overlay :is(button,a,input,select,textarea):focus-visible { outline: 3px solid rgba(182,140,72,.5); outline-offset: 2px; }
+.department-offers-overlay { padding: max(1rem,env(safe-area-inset-top)) 1rem max(1rem,env(safe-area-inset-bottom)); }
+.department-offers-form,.department-offer-details { max-height: calc(100dvh - 2rem); }
+@media (max-width: 620px) {
+  .department-offers-page { padding: .85rem; }
+  .department-offers-header { align-items: flex-start; }
+  .department-offers-header > .department-offers-primary { align-self: flex-start; }
+  .department-offers-pagination { flex-wrap: wrap; justify-content: space-between; padding: .8rem; }
+  .department-offers-pagination > span { flex: 1 1 100%; }
+}

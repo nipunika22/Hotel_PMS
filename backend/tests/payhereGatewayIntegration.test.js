@@ -4,7 +4,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const crypto = require('crypto');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoMemoryReplSet } = require('mongodb-memory-server');
 
 const paymentRoutes = require('../routes/paymentRoutes');
 const { propertyContext } = require('../middleware/propertyContext');
@@ -44,8 +44,12 @@ let eventBooking;
 
 describe('PayHere Payment Gateway & Financial System Comprehensive Suite', () => {
   before(async () => {
-    mongo = await MongoMemoryServer.create();
-    await mongoose.connect(mongo.getUri());
+    const databaseName = 'payhere_dining_integration_test';
+    mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+    await mongoose.connect(mongo.getUri(databaseName), { dbName: databaseName });
+    const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+    assert.ok(hello.setName, 'test MongoDB must be running as a replica set');
+    assert.equal(hello.isWritablePrimary, true, 'test replica set primary must be ready before fixtures');
 
     const chain = await HotelChain.create({ name: 'Serendib Chain', code: 'SER', status: 'Active' });
     property = await Property.create({

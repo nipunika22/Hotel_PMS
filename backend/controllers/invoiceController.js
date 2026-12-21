@@ -4,9 +4,12 @@ const Invoice = require("../models/Invoice");
 const Reservation = require("../models/Reservation");
 const GuestExpense = require("../models/GuestExpense");
 const Guest = require("../models/Guest");
+const RestaurantOrder = require("../models/RestaurantOrder");
+const Payment = require("../models/Payment");
 const { buildPropertyFilter, getActivePropertyId } = require("../middleware/propertyContext");
 const paymentService = require("../services/paymentService");
 const notificationService = require("../services/notificationService");
+const { orderBalances } = require("../services/restaurantBilling");
 
 async function findInvoiceForPayment(req, id) {
   const invoice = await Invoice.findOne(buildPropertyFilter(req, { _id: id }));
@@ -108,9 +111,8 @@ exports.getInvoice = async (req, res) => {
           (req.propertyId && String(invoice.property) !== String(req.propertyId))) {
         return res.status(404).json({ error: "Invoice not found" });
       }
-    } else if (req.propertyId && invoice.property &&
-      invoice.property.toString() !== req.propertyId.toString() &&
-      !["admin", "super_admin"].includes(req.user?.role)) {
+    } else if (req.propertyId && invoice.property && invoice.property.toString() !== req.propertyId.toString() &&
+      (invoice.diningSession ? req.user?.role !== "super_admin" : !["admin", "super_admin"].includes(req.user?.role))) {
       return res.status(403).json({ error: "Access denied to invoice in another property" });
     }
 
@@ -119,7 +121,12 @@ exports.getInvoice = async (req, res) => {
       return res.status(404).json({ error: "Invoice not found" });
     }
 
-    const totalPaid = await paymentService.getInvoicePaidAmount(invoice);
+    let totalPaid;
+    if (invoice.diningSession) {
+      const orders = await RestaurantOrder.find({ property: invoice.property, diningSession: invoice.diningSession }).lean();
+      const payments = orders.length ? await Payment.find({ property: invoice.property, purpose: "restaurant_order", restaurantOrder: { $in: orders.map(order => order._id) } }).lean() : [];
+      totalPaid = orderBalances(orders, payments).reduce((sum, row) => sum + row.amountPaid, 0) / 100;
+    } else totalPaid = await paymentService.getInvoicePaidAmount(invoice);
     const balanceDue = Math.max(0, invoice.totalAmount - totalPaid);
     res.json({
       ...invoice.toObject(),
@@ -301,6 +308,7 @@ exports.addPayment = async (req, res) => {
     if (!invoice) {
       return res.status(404).json({ error: "Invoice not found" });
     }
+    if (invoice.diningSession) return res.status(409).json({ error: "Dining invoices must be settled through the active dining session" });
 
     await paymentService.recordPayment({
       invoiceId: id,
@@ -358,6 +366,9 @@ exports.updateInvoice = async (req, res) => {
   const updates = req.body;
 
   try {
+    const existing = await Invoice.findById(id);
+    if (!existing) return res.status(404).json({ error: "Invoice not found" });
+    if (existing.diningSession) return res.status(409).json({ error: "Dining invoice totals are controlled by the restaurant order ledger" });
     const invoice = await Invoice.findByIdAndUpdate(id, updates, {
       new: true,
       runValidators: true
@@ -369,7 +380,6 @@ exports.updateInvoice = async (req, res) => {
     if (!invoice) {
       return res.status(404).json({ error: "Invoice not found" });
     }
-
     res.json(invoice);
   } catch (err) {
     console.error("Update failed:", err.message);
@@ -382,6 +392,9 @@ exports.deleteInvoice = async (req, res) => {
   const { id } = req.params;
 
   try {
+    const existing = await Invoice.findById(id);
+    if (!existing) return res.status(404).json({ error: "Invoice not found" });
+    if (existing.diningSession) return res.status(409).json({ error: "Dining session invoices cannot be deleted while payment history is attached" });
     const invoice = await Invoice.findByIdAndDelete(id);
 
     if (!invoice) {

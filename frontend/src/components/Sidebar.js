@@ -1,5 +1,5 @@
 // frontend/src/components/Sidebar.js
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, matchPath, useLocation } from 'react-router-dom';
 import { 
   FaHome, 
@@ -32,6 +32,8 @@ const Sidebar = ({ isOpen, onClose }) => {
   const location = useLocation();
   const { logout, user } = useAuth();
   const [collapsedSections, setCollapsedSections] = useState({});
+  const sidebarMenuRef = useRef(null);
+  const activeLinkRef = useRef(null);
 
   const userRole = normalizeRole(user?.role);
   const isCustomerRole = userRole === 'customer';
@@ -59,6 +61,44 @@ const Sidebar = ({ isOpen, onClose }) => {
       return next;
     });
   }, [location.pathname, userRole]);
+
+  useLayoutEffect(() => {
+    const menu = sidebarMenuRef.current;
+    if (!menu) return;
+
+    let savedScrollTop = 0;
+    try {
+      savedScrollTop = Number(window.sessionStorage.getItem('admin-sidebar-menu-scroll-top')) || 0;
+    } catch {
+      // Keep normal sidebar navigation available when browser storage is disabled.
+    }
+    menu.scrollTop = savedScrollTop;
+
+    const activeLink = activeLinkRef.current;
+    if (activeLink) {
+      const menuBounds = menu.getBoundingClientRect();
+      const activeBounds = activeLink.getBoundingClientRect();
+      if (activeBounds.top < menuBounds.top) {
+        menu.scrollTop -= menuBounds.top - activeBounds.top;
+      } else if (activeBounds.bottom > menuBounds.bottom) {
+        menu.scrollTop += activeBounds.bottom - menuBounds.bottom;
+      }
+    }
+
+    try {
+      window.sessionStorage.setItem('admin-sidebar-menu-scroll-top', String(menu.scrollTop));
+    } catch {
+      // Scroll restoration remains best-effort if browser storage is unavailable.
+    }
+  }, [location.pathname, userRole, collapsedSections]);
+
+  const rememberSidebarScroll = (event) => {
+    try {
+      window.sessionStorage.setItem('admin-sidebar-menu-scroll-top', String(event.currentTarget.scrollTop));
+    } catch {
+      // Scrolling works normally even when browser storage is disabled.
+    }
+  };
 
   // Role-aware permission check helper
   const canAccess = (allowedRoles, permission) => {
@@ -145,8 +185,15 @@ const Sidebar = ({ isOpen, onClose }) => {
         }
       ];
 
-  const isActive = (item) => matchesSidebarItem(location.pathname, item)
-    || (item.path === '/admin-dashboard' && location.pathname === '/dashboard');
+  const isSidebarItemVisible = (item) => item.selfService
+    ? item.allowed.includes(userRole)
+    : canAccess(item.allowed, item.permission);
+  const visibleSidebarItems = menuSections.flatMap((section) => section.items.filter(isSidebarItemVisible));
+  const activeItem = visibleSidebarItems
+    .filter((item) => matchesSidebarItem(location.pathname, item)
+      || (item.path === '/admin-dashboard' && location.pathname === '/dashboard'))
+    .sort((first, second) => second.path.length - first.path.length)[0];
+  const isActive = (item) => item === activeItem;
 
   const getUserInitials = () => {
     if (!user?.name) return 'ST';
@@ -184,9 +231,9 @@ const Sidebar = ({ isOpen, onClose }) => {
         </div>
 
         {/* Menu Navigation Sections */}
-        <nav className="sidebar-menu">
+        <nav className="sidebar-menu" ref={sidebarMenuRef} onScroll={rememberSidebarScroll}>
           {menuSections.map((section) => {
-            const visibleItems = section.items.filter(item => item.selfService ? item.allowed.includes(userRole) : canAccess(item.allowed, item.permission));
+            const visibleItems = section.items.filter(isSidebarItemVisible);
             if (visibleItems.length === 0) return null;
 
             return (
@@ -207,6 +254,7 @@ const Sidebar = ({ isOpen, onClose }) => {
                     to={item.path}
                     className={`sidebar-link ${isActive(item) ? 'active' : ''}`}
                     aria-current={isActive(item) ? 'page' : undefined}
+                    ref={isActive(item) ? activeLinkRef : undefined}
                     onClick={handleNavClick}
                     title={item.label}
                   >
@@ -253,7 +301,8 @@ const Sidebar = ({ isOpen, onClose }) => {
 
 function matchesSidebarItem(pathname, item) {
   const patterns = item.activePaths || [item.path];
-  return patterns.some((path) => Boolean(matchPath({ path, end: true, caseSensitive: false }, pathname)));
+  return patterns.some((path) => Boolean(matchPath({ path, end: true, caseSensitive: false }, pathname)))
+    || (!item.activePaths && Boolean(matchPath({ path: item.path, end: false, caseSensitive: false }, pathname)));
 }
 
 export default Sidebar;

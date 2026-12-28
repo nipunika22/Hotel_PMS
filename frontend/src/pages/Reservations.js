@@ -1,7 +1,7 @@
 // frontend/src/pages/Reservations.js
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaPlus, FaEye, FaCheck, FaTimes, FaSearch, FaCalendarAlt, FaMoneyBillWave } from 'react-icons/fa';
+import { FaPlus, FaEye, FaCheck, FaSearch, FaCalendarAlt, FaMoneyBillWave, FaSignOutAlt } from 'react-icons/fa';
 import { reservationAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import { format } from 'date-fns';
@@ -10,6 +10,7 @@ import StatusBadge from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
 import { TableSkeleton } from '../components/ui/LoadingSkeleton';
 import { bookingSourceLabel } from '../utils/bookingSource';
+import './Reservations.css';
 
 const Reservations = () => {
   const navigate = useNavigate();
@@ -144,8 +145,20 @@ const Reservations = () => {
               <option value="Cancelled">Cancelled</option>
               <option value="No-Show">No-Show</option>
             </select>
-            <label className="form-label">Check-in from <input type="date" value={checkInFrom} onChange={(event) => setCheckInFrom(event.target.value)} /></label>
-            <label className="form-label">Check-in to <input type="date" value={checkInTo} onChange={(event) => setCheckInTo(event.target.value)} /></label>
+            <label className="reservation-date-filter">
+              <span>Check-in From</span>
+              <span className="reservation-date-input">
+                <FaCalendarAlt aria-hidden="true" />
+                <input aria-label="Check-in From" type="date" value={checkInFrom} onChange={(event) => setCheckInFrom(event.target.value)} />
+              </span>
+            </label>
+            <label className="reservation-date-filter">
+              <span>Check-in To</span>
+              <span className="reservation-date-input">
+                <FaCalendarAlt aria-hidden="true" />
+                <input aria-label="Check-in To" type="date" value={checkInTo} onChange={(event) => setCheckInTo(event.target.value)} />
+              </span>
+            </label>
           </div>
         </div>
 
@@ -257,23 +270,25 @@ const Reservations = () => {
                           {reservation.status === 'Confirmed' && (
                             <button
                               onClick={() => handleCheckIn(reservation._id)}
-                              className="btn btn-icon btn-sm btn-success"
+                              className="btn btn-sm reservation-check-action reservation-check-in"
                               title="Check In"
                               aria-label="Check in guest"
                               disabled={processingId === reservation._id}
                             >
-                              <FaCheck />
+                              <FaCheck aria-hidden="true" />
+                              <span>Check-in</span>
                             </button>
                           )}
                           {reservation.status === 'Checked-In' && (
                             <button
                               onClick={() => handleCheckOut(reservation._id)}
-                              className="btn btn-icon btn-sm btn-warning"
+                              className="btn btn-sm reservation-check-action reservation-check-out"
                               title="Check Out"
                               aria-label="Check out guest"
                               disabled={processingId === reservation._id}
                             >
-                              <FaTimes />
+                              <FaSignOutAlt aria-hidden="true" />
+                              <span>Check-out</span>
                             </button>
                           )}
                         </div>

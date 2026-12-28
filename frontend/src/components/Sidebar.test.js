@@ -17,6 +17,8 @@ function NavigationHarness() {
     <button type="button" onClick={() => navigate('/admin/restaurants/dashboard')}>Go to restaurant dashboard</button>
     <button type="button" onClick={() => navigate('/admin/restaurants/operations/restaurant-1')}>Go to restaurant operations</button>
     <button type="button" onClick={() => navigate('/admin/restaurants/cost-management?period=month#report')}>Go to cost report with query</button>
+    <button type="button" onClick={() => navigate('/admin/events/dashboard')}>Go to event dashboard</button>
+    <button type="button" onClick={() => navigate('/admin/events')}>Go to events</button>
     <button type="button" onClick={() => navigate('/reservations/booking-1/edit')}>Go to nested reservation</button>
     <button type="button" onClick={() => navigate('/travel-agents/commissions')}>Go to partner commissions</button>
     <button type="button" onClick={() => navigate('/travel-agents/agent-1/edit')}>Go to travel agent edit</button>
@@ -96,4 +98,15 @@ test('partner commissions remains available and distinct from travel partner det
 
   await click('Go to partner commissions');
   expect(activeLabels()).toEqual(['Partner Commissions']);
+});
+
+test('event dashboard and events pages have exclusive active navigation items', async () => {
+  await renderAt('/admin/events/dashboard');
+  expect(activeLabels()).toEqual(['Event Dashboard']);
+
+  await click('Go to events');
+  expect(activeLabels()).toEqual(['Events, Halls & Enquiries']);
+
+  await click('Go to event dashboard');
+  expect(activeLabels()).toEqual(['Event Dashboard']);
 });

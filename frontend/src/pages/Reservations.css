@@ -1,0 +1,116 @@
+.reservation-date-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 178px;
+  margin: 0;
+  color: #42564b;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.reservation-date-input {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 42px;
+  padding: 0 0.7rem;
+  border: 1px solid #cbd7cf;
+  border-radius: 9px;
+  background: #fff;
+  color: #52735e;
+  box-shadow: 0 1px 2px rgb(25 55 43 / 5%);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.reservation-date-input:focus-within {
+  border-color: #39805b;
+  box-shadow: 0 0 0 3px rgb(57 128 91 / 15%);
+}
+
+.reservation-date-input > svg {
+  flex: none;
+  font-size: 0.95rem;
+}
+
+.reservation-date-input input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #26372e;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.reservation-date-input input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+
+.reservation-check-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgb(25 55 43 / 12%);
+}
+
+.reservation-check-action svg {
+  flex: none;
+  font-size: 0.78rem;
+}
+
+.reservation-check-in {
+  background: #16804a;
+}
+
+.reservation-check-in:hover:not(:disabled) {
+  background: #10683b;
+}
+
+.reservation-check-out {
+  background: #1769aa;
+}
+
+.reservation-check-out:hover:not(:disabled) {
+  background: #12568d;
+}
+
+.reservation-check-action:focus-visible {
+  outline: 3px solid #c8a664;
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .reservation-date-filter {
+    flex: 1 1 190px;
+    min-width: min(100%, 190px);
+  }
+}
+
+@media (max-width: 480px) {
+  .reservation-date-filter {
+    flex-basis: 100%;
+    min-width: 100%;
+  }
+
+  .reservation-check-action {
+    min-height: 38px;
+    padding-inline: 0.7rem;
+  }
+}

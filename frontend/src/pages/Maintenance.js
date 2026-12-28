@@ -24,6 +24,12 @@ import StatusBadge from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
 import { StatsSkeleton } from '../components/ui/LoadingSkeleton';
 
+const formatLkr = (amount) => {
+  const value = Number(amount);
+  const safeValue = Number.isFinite(value) ? value : 0;
+  return `LKR ${safeValue.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
 const Maintenance = () => {
   const { user } = useAuth();
   const userRole = (user?.role || '').toLowerCase().trim();
@@ -446,7 +452,7 @@ const Maintenance = () => {
                     <th>Priority</th>
                     <th>Status</th>
                     <th>Technician</th>
-                    <th>Cost</th>
+                    <th>Cost (LKR)</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -496,9 +502,9 @@ const Maintenance = () => {
                       </td>
                       <td style={{ fontSize: '0.85rem' }}>
                         {ticket.actualCost > 0 ? (
-                          <strong style={{ color: 'var(--color-success)' }}>₹{ticket.actualCost}</strong>
+                          <strong style={{ color: 'var(--color-success)' }}>{formatLkr(ticket.actualCost)}</strong>
                         ) : ticket.estimatedCost > 0 ? (
-                          <span style={{ color: 'var(--text-muted)' }}>Est: ₹{ticket.estimatedCost}</span>
+                          <span style={{ color: 'var(--text-muted)' }}>Est: {formatLkr(ticket.estimatedCost)}</span>
                         ) : (
                           '-'
                         )}
@@ -647,11 +653,13 @@ const Maintenance = () => {
 
                 <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                   <div className="form-group">
-                    <label className="form-label">Estimated Cost (₹)</label>
+                    <label className="form-label">Estimated Cost (LKR)</label>
                     <input 
                       type="number"
                       min="0"
+                      step="0.01"
                       className="form-control"
+                      placeholder="LKR 5,000.00"
                       value={formData.estimatedCost}
                       onChange={(e) => setFormData({ ...formData, estimatedCost: parseFloat(e.target.value) || 0 })}
                     />
@@ -762,11 +770,13 @@ const Maintenance = () => {
                 />
               </div>
               <div className="form-group">
-                <label className="form-label">Actual Cost (₹)</label>
+                <label className="form-label">Actual Cost (LKR)</label>
                 <input 
                   type="number"
                   min="0"
+                  step="0.01"
                   className="form-control"
+                  placeholder="LKR 5,000.00"
                   value={resolveData.actualCost}
                   onChange={(e) => setResolveData({ ...resolveData, actualCost: parseFloat(e.target.value) || 0 })}
                 />

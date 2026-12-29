@@ -1,0 +1,54 @@
+.ops-module-page {
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .ops-module-page .page-header-row,
+  .ops-module-page .page-header-row > div:first-child,
+  .ops-module-page .page-header-actions {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ops-module-page .page-header-title,
+  .ops-module-page .page-header-subtitle {
+    overflow-wrap: anywhere;
+  }
+
+  .ops-module-page .page-header-actions {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .ops-module-page .page-header-actions .btn {
+    flex: 1 1 100%;
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+@media (max-width: 600px) {
+  .maintenance-tabs {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .maintenance-tabs .btn {
+    min-width: 0;
+    width: 100%;
+    white-space: normal;
+  }
+
+  .housekeeping-view-tabs {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .housekeeping-view-tabs .btn {
+    min-width: 0;
+    width: 100%;
+    justify-content: center;
+    white-space: normal;
+  }
+}

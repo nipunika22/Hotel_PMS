@@ -1957,3 +1957,21 @@ textarea.form-control {
     max-height: calc(100vh - 2rem);
   }
 }
+
+/* Keep shared toast messages clear of the staff and customer mobile headers. */
+@media (max-width: 480px) {
+  .Toastify__toast-container--top-right {
+    top: auto;
+    right: auto;
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    width: min(calc(100vw - 1.5rem), 360px);
+    padding: 0;
+    transform: translateX(-50%);
+  }
+
+  .Toastify__toast-container--top-right .Toastify__toast {
+    width: 100%;
+    margin-bottom: 0.5rem;
+  }
+}

@@ -23,3 +23,15 @@
 @media(max-width:410px){.sa-card-grid{grid-template-columns:1fr 1fr}.sa-card{min-height:94px}.sa-card>span{font-size:9px}.sa-card strong{font-size:20px}.sa-heading-actions select{min-width:0;max-width:55%}.sa-heading-actions .sa-button{padding:0 9px}}
 
 .sa-property-switch{display:flex;align-items:center;gap:7px;color:#74817a;font-size:10px}.sa-property-switch select{height:32px;max-width:170px;border:1px solid var(--sa-line);border-radius:6px;background:#fff;padding:0 8px;color:#35443e;font:inherit;font-size:10px}@media(max-width:760px){.sa-property-switch span{display:none}.sa-property-switch select{max-width:115px}}
+
+@media (min-width: 761px) and (max-width: 900px) {
+  .sa-topbar { gap: 9px; padding-inline: 16px; }
+  .sa-topbar > div:first-of-type { min-width: 0; }
+  .sa-property-switch span,
+  .sa-user-chip { display: none; }
+  .sa-property-switch select { max-width: 155px; }
+}
+
+@media (max-width: 360px) {
+  .sa-topbar { gap: 6px; padding-inline: 12px; }
+}

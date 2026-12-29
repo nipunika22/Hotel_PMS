@@ -415,6 +415,10 @@
 /* Responsive */
 @media (max-width: 768px) {
   .admin-notif-container {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 1.25rem 1rem 3rem 1rem;
   }
 

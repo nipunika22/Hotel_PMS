@@ -408,7 +408,7 @@ const FinancialDashboard = () => {
       </div>
 
       {/* Date & Property Controls Filter */}
-      <div className="no-print" style={{ 
+        <div className="no-print finance-dashboard-filters" style={{
         background: '#FFFFFF', 
         borderRadius: '0.75rem', 
         border: '1px solid #E2E8F0', 
@@ -421,7 +421,7 @@ const FinancialDashboard = () => {
         justifyContent: 'space-between'
       }}>
         {/* Date presets */}
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div className="finance-date-presets" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           {[
             { id: 'today', label: 'Today' },
             { id: 'yesterday', label: 'Yesterday' },
@@ -464,7 +464,7 @@ const FinancialDashboard = () => {
 
         {/* Property Selector */}
         {properties.length > 1 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div className="finance-property-filter" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <FaHotel style={{ color: '#64748B' }} />
             <select
               value={selectedProperty}
@@ -478,7 +478,7 @@ const FinancialDashboard = () => {
             </select>
           </div>
         )}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <div className="finance-transaction-filters" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
           <select aria-label="Filter by department" value={departmentFilter} onChange={(e) => { setDepartmentFilter(e.target.value); setTransactionPage(1); }}>
             {['ALL', 'Rooms', 'Events', 'Restaurant', 'Offers', 'Administration', 'Shared', 'Other'].map((value) =>
               <option key={value} value={value}>{value === 'ALL' ? 'All departments' : value}</option>

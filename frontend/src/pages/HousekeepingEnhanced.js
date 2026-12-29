@@ -20,6 +20,7 @@ import { toast } from 'react-toastify';
 import PageHeader from '../components/ui/PageHeader';
 import StatusBadge from '../components/ui/StatusBadge';
 import { StatsSkeleton } from '../components/ui/LoadingSkeleton';
+import './OperationsResponsive.css';
 
 const canProcessRoom = (room) => room && !['Occupied', 'Maintenance', 'Out of Order'].includes(room.status);
 const canStartTask = (task) => ['Pending', 'Assigned', 'Needs Recleaning'].includes(task.status);
@@ -334,7 +335,7 @@ const HousekeepingEnhanced = () => {
 
   if (loading && tasks.length === 0) {
     return (
-      <div className="content-wrapper">
+      <div className="content-wrapper ops-module-page">
         <PageHeader title="Housekeeping & Room Status" subtitle="Loading task data..." />
         <StatsSkeleton count={4} />
       </div>
@@ -342,7 +343,7 @@ const HousekeepingEnhanced = () => {
   }
 
   return (
-    <div className="content-wrapper">
+    <div className="content-wrapper ops-module-page">
       <PageHeader 
         title="Housekeeping & Room Status"
         subtitle={
@@ -419,7 +420,7 @@ const HousekeepingEnhanced = () => {
       </div>
 
       {/* Housekeeping views */}
-      <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
+      <div className="housekeeping-view-tabs" style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
         <button
           className={`btn ${activeTab === 'tasks' ? 'btn-primary' : 'btn-outline'}`}
           onClick={() => setActiveTab('tasks')}

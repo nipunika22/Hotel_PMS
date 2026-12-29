@@ -109,7 +109,7 @@ const Reservations = () => {
   useEffect(() => { setPage(1); }, [searchTerm, statusFilter, checkInFrom, checkInTo]);
 
   return (
-    <div>
+    <div className="reservation-list-page">
       <div className="content-wrapper">
         <PageHeader 
           title="Reservations" 
@@ -136,7 +136,6 @@ const Reservations = () => {
               className="form-control"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              style={{ maxWidth: '180px' }}
             >
               <option value="all">All Status</option>
               <option value="Confirmed">Confirmed</option>

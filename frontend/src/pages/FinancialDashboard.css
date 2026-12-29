@@ -51,6 +51,60 @@
     grid-template-columns: minmax(0, 1fr) !important;
   }
 
+  .finance-dashboard-page .finance-dashboard-filters {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch !important;
+    justify-content: stretch !important;
+    padding: 0.85rem !important;
+  }
+
+  .finance-dashboard-page .finance-date-presets {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .finance-dashboard-page .finance-date-presets .btn {
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .finance-dashboard-page .finance-custom-date-range {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .finance-dashboard-page .finance-custom-date-range input {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .finance-dashboard-page .finance-property-filter,
+  .finance-dashboard-page .finance-property-filter select {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .finance-dashboard-page .finance-transaction-filters {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .finance-dashboard-page .finance-transaction-filters > * {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .finance-dashboard-page .finance-transaction-filters > input[type='search'],
+  .finance-dashboard-page .finance-transaction-filters > .btn {
+    grid-column: 1 / -1;
+  }
+
   .finance-dashboard-page .finance-transactions-pagination {
     align-items: flex-start !important;
     flex-direction: column;

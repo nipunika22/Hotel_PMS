@@ -1,0 +1,21 @@
+@media (max-width: 768px) {
+  .travel-agents-page .page-header-row > div:first-child,
+  .travel-agents-page .page-header-actions {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .travel-agents-page .page-header-actions {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .travel-agents-page .page-header-actions .btn {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+  }
+}

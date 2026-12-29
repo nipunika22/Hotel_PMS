@@ -97,15 +97,29 @@
 }
 
 @media (max-width: 768px) {
+  .reservation-list-page .filter-row {
+    align-items: stretch;
+  }
+
+  .reservation-list-page .filter-row > .search-box,
+  .reservation-list-page .filter-row > .form-control {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+  }
+
   .reservation-date-filter {
-    flex: 1 1 190px;
+    flex: 0 0 auto;
     min-width: min(100%, 190px);
   }
 }
 
 @media (max-width: 480px) {
+  .reservation-list-page .filters {
+    padding: 0.75rem;
+  }
+
   .reservation-date-filter {
-    flex-basis: 100%;
     min-width: 100%;
   }
 

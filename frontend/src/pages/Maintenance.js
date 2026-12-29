@@ -23,6 +23,7 @@ import PageHeader from '../components/ui/PageHeader';
 import StatusBadge from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
 import { StatsSkeleton } from '../components/ui/LoadingSkeleton';
+import './OperationsResponsive.css';
 
 const formatLkr = (amount) => {
   const value = Number(amount);
@@ -220,14 +221,14 @@ const Maintenance = () => {
 
   if (loading) {
     return (
-      <div className="content-wrapper">
+      <div className="content-wrapper ops-module-page">
         <StatsSkeleton count={4} />
       </div>
     );
   }
 
   return (
-    <div className="content-wrapper">
+    <div className="content-wrapper ops-module-page">
       <PageHeader 
         title="Maintenance & Repairs" 
         subtitle="Track repair tickets, manage technician assignments, and safeguard room maintenance."
@@ -271,7 +272,7 @@ const Maintenance = () => {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="tabs" style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
+      <div className="tabs maintenance-tabs" style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
         {isTechnician && (
           <button 
             className={`btn btn-ghost ${activeTab === 'my' ? 'active' : ''}`}

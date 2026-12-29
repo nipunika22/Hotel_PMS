@@ -20,6 +20,7 @@ import PageHeader from '../components/ui/PageHeader';
 import StatusBadge from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
 import { StatsSkeleton } from '../components/ui/LoadingSkeleton';
+import './OperationsResponsive.css';
 
 const LostAndFound = () => {
   const { user } = useAuth();
@@ -172,14 +173,14 @@ const LostAndFound = () => {
 
   if (loading) {
     return (
-      <div className="content-wrapper">
+      <div className="content-wrapper ops-module-page">
         <StatsSkeleton count={4} />
       </div>
     );
   }
 
   return (
-    <div className="content-wrapper">
+    <div className="content-wrapper ops-module-page">
       <PageHeader 
         title="Lost & Found" 
         subtitle="Manage lost items inventory, track guest claims, and record verified handovers."

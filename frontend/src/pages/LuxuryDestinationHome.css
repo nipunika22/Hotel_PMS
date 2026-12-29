@@ -1780,6 +1780,96 @@ background: var(--c-sand-subtle);
   }
 }
 
+/* The shared customer navbar is used on the destination home page too. Keep its
+   mobile actions inside the header when the page-level navbar rules load later. */
+@media (max-width: 1024px) {
+  .dest-nav .dest-nav-center {
+    display: none;
+  }
+
+  .dest-nav .dest-mobile-menu-btn {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 640px) {
+  .dest-nav {
+    box-sizing: border-box;
+    padding: 0.85rem 1rem;
+  }
+
+  .dest-nav.scrolled {
+    padding: 0.7rem 1rem;
+  }
+
+  .dest-nav .dest-nav-container {
+    width: 100%;
+    min-width: 0;
+    gap: 0.5rem;
+  }
+
+  .dest-nav .dest-nav-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0.45rem;
+  }
+
+  .dest-nav .dest-brand-link {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .dest-nav .dest-brand-title {
+    font-size: clamp(0.76rem, 3.1vw, 0.92rem);
+    letter-spacing: 0.12em;
+    white-space: nowrap;
+  }
+
+  .dest-nav .dest-brand-sub {
+    font-size: 0.45rem;
+    letter-spacing: 0.12em;
+    white-space: nowrap;
+  }
+
+  .dest-nav .dest-nav-right {
+    flex: 0 0 auto;
+    min-width: 0;
+    gap: 0.4rem;
+  }
+
+  .dest-nav .dest-book-btn {
+    padding: 0.5rem 0.65rem;
+    letter-spacing: 0.04em;
+  }
+
+  .dest-nav .dest-mobile-menu-btn {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (max-width: 375px) {
+  .dest-nav {
+    padding-right: 0.75rem;
+    padding-left: 0.75rem;
+  }
+
+  .dest-nav.scrolled {
+    padding-right: 0.75rem;
+    padding-left: 0.75rem;
+  }
+
+  .dest-nav .dest-brand-title {
+    font-size: 0.76rem;
+    letter-spacing: 0.09em;
+  }
+
+  .dest-nav .dest-brand-sub {
+    letter-spacing: 0.08em;
+  }
+}
+
 /* Reduced Motion Support */
 @media (prefers-reduced-motion: reduce) {
   * {
@@ -1805,6 +1895,56 @@ background: var(--c-sand-subtle);
 .room-gallery-thumb.active { border-color: var(--c-brass); opacity: 1; }
 .room-gallery-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 @media (max-width: 520px) { .room-gallery-main { height: 220px; } .room-gallery-thumb { height: 56px; } }
+
+/* Keep the public landing hero readable at narrow phone widths. */
+@media (max-width: 640px) {
+  .dest-hero {
+    min-height: 100svh;
+    padding: 7.5rem 1rem 4rem;
+  }
+
+  .dest-hero-content {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .dest-hero-badge {
+    max-width: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.8rem;
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+  }
+
+  .dest-hero-title {
+    color: #fff;
+    font-size: clamp(2rem, 12vw, 3.25rem);
+    letter-spacing: 0.08em;
+    overflow-wrap: anywhere;
+  }
+
+  .dest-hero-subheadline {
+    font-size: clamp(1.05rem, 5vw, 1.35rem);
+  }
+
+  .dest-hero-desc {
+    font-size: 0.875rem;
+    margin-bottom: 1.75rem;
+  }
+
+  .dest-hero-actions {
+    gap: 0.75rem;
+  }
+
+  .dest-hero-btn-primary,
+  .dest-hero-btn-secondary {
+    max-width: 24rem;
+    padding-right: 1rem;
+    padding-left: 1rem;
+    letter-spacing: 0.08em;
+  }
+}
 
 
 /* Discover Our Dining: section-scoped card layout */

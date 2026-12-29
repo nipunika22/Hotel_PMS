@@ -1,5 +1,6 @@
 // frontend/src/pages/Profile.js
 import React, { useState, useEffect } from 'react';
+import './Profile.css';
 import { 
   FaUser, 
   FaEnvelope, 
@@ -122,13 +123,13 @@ const Profile = () => {
     : 'N/A';
 
   return (
-    <div className="content-wrapper">
+    <div className="content-wrapper customer-profile-page">
       <div className="dashboard-greeting">
         <h1>My Profile</h1>
         <p>Manage your personal account details and security settings.</p>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 'var(--space-6)' }}>
+      <div className="customer-profile-grid">
         {/* Left Column: Account Overview & Edit Profile */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
           {/* Account Overview Badge Card */}
@@ -139,8 +140,8 @@ const Profile = () => {
               </h2>
             </div>
             <div className="card-body">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
-                <div style={{
+              <div className="profile-overview-identity" style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
+                <div className="profile-overview-avatar" style={{
                   width: '64px',
                   height: '64px',
                   borderRadius: '50%',
@@ -154,10 +155,10 @@ const Profile = () => {
                 }}>
                   {user?.name ? user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : 'U'}
                 </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.25rem' }}>{user?.name}</h3>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
-                    <span className="badge badge-info" style={{ textTransform: 'capitalize' }}>
+                <div className="profile-overview-identity-copy">
+                  <h3 className="profile-overview-name" style={{ margin: 0, fontSize: '1.25rem' }}>{user?.name}</h3>
+                  <div className="profile-overview-role-row" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
+                    <span className="badge badge-info profile-overview-role" style={{ textTransform: 'capitalize' }}>
                       <FaShieldAlt style={{ marginRight: '0.25rem' }} />
                       Role: {user?.role || 'Customer'} (Read-Only)
                     </span>
@@ -165,22 +166,22 @@ const Profile = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.9rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Email:</span>
-                  <span style={{ fontWeight: 500 }}>{user?.email}</span>
+              <div className="profile-overview-details" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.9rem' }}>
+                <div className="profile-overview-detail-row" style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+                  <span className="profile-overview-label" style={{ color: 'var(--text-muted)' }}>Email:</span>
+                  <span className="profile-overview-value" style={{ fontWeight: 500 }}>{user?.email}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Phone:</span>
-                  <span style={{ fontWeight: 500 }}>{user?.phone || 'Not provided'}</span>
+                <div className="profile-overview-detail-row" style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+                  <span className="profile-overview-label" style={{ color: 'var(--text-muted)' }}>Phone:</span>
+                  <span className="profile-overview-value" style={{ fontWeight: 500 }}>{user?.phone || 'Not provided'}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Address:</span>
-                  <span style={{ fontWeight: 500 }}>{user?.address || 'Not provided'}</span>
+                <div className="profile-overview-detail-row" style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+                  <span className="profile-overview-label" style={{ color: 'var(--text-muted)' }}>Address:</span>
+                  <span className="profile-overview-value" style={{ fontWeight: 500 }}>{user?.address || 'Not provided'}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.25rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Member Since:</span>
-                  <span style={{ fontWeight: 500 }}>{memberSince}</span>
+                <div className="profile-overview-detail-row" style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.25rem' }}>
+                  <span className="profile-overview-label" style={{ color: 'var(--text-muted)' }}>Member Since:</span>
+                  <span className="profile-overview-value" style={{ fontWeight: 500 }}>{memberSince}</span>
                 </div>
               </div>
             </div>

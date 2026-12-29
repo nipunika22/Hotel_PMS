@@ -405,7 +405,38 @@
 /* Responsive */
 @media (max-width: 640px) {
   .notif-center-page {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
     padding: 1.25rem 1rem 3rem 1rem;
+  }
+
+  .notif-center-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .notif-center-header-actions .notif-btn-action {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
+  }
+
+  .notif-toolbar-top,
+  .notif-tabs,
+  .notif-search-box,
+  .notif-category-pills {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .notif-search-box {
+    width: 100%;
+  }
+
+  .notif-tabs,
+  .notif-category-pills {
+    overflow-x: auto;
   }
 
   .notif-card {

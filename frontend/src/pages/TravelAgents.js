@@ -8,6 +8,7 @@ import PageHeader from '../components/ui/PageHeader';
 import StatusBadge from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
 import { TableSkeleton } from '../components/ui/LoadingSkeleton';
+import './TravelAgents.css';
 
 const TravelAgents = () => {
   const navigate = useNavigate();
@@ -54,7 +55,7 @@ const TravelAgents = () => {
 
   return (
     <div>
-      <div className="content-wrapper">
+      <div className="content-wrapper travel-agents-page">
         <PageHeader 
           title="Travel Agents" 
           subtitle="Manage partner agencies, commissions and booking attributions."

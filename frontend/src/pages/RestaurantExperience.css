@@ -1479,6 +1479,32 @@
 }
 
 @media (max-width: 600px) {
+  .rest-guest-welcome-bar {
+    padding: 1rem;
+  }
+
+  .rest-welcome-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .rest-welcome-text {
+    min-width: 0;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .rest-welcome-text > span:first-of-type {
+    flex: 1 1 calc(100% - 2rem);
+  }
+
+  .rest-welcome-inner > .rest-btn-secondary {
+    width: 100%;
+    min-height: 2.75rem;
+  }
+
   .rest-hero-cinema {
     padding: 7rem 1.25rem 4rem 1.25rem;
     min-height: 70vh;
@@ -2057,6 +2083,25 @@
   .rest-admin-tabs { max-width: 100%; }
   .rest-admin-tab-btn { padding-inline: .72rem; }
   .rest-admin-wrap .rest-res-modal-body { padding: 1rem; }
+}
+
+@media (max-width: 640px) {
+  .rest-admin-wrap .rest-admin-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    border-bottom: 0;
+  }
+
+  .rest-admin-wrap .rest-admin-tab-btn {
+    min-width: 0;
+    justify-content: flex-start;
+    padding: .65rem .45rem;
+    font-size: .74rem;
+    line-height: 1.35;
+    text-align: left;
+    white-space: normal;
+  }
 }
 
 @media (max-width: 380px) {

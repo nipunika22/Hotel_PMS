@@ -1,0 +1,59 @@
+.customer-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.customer-profile-page .card,
+.customer-profile-page .card-body {
+  min-width: 0;
+}
+
+.profile-overview-identity-copy {
+  min-width: 0;
+}
+
+.profile-overview-avatar {
+  flex: 0 0 64px;
+}
+
+.profile-overview-name {
+  overflow-wrap: anywhere;
+}
+
+.profile-overview-role {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.profile-overview-details,
+.profile-overview-detail-row,
+.profile-overview-label,
+.profile-overview-value {
+  min-width: 0;
+}
+
+.profile-overview-value {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .profile-overview-identity {
+    align-items: flex-start !important;
+  }
+
+  .profile-overview-detail-row {
+    gap: 0.75rem;
+  }
+
+  .profile-overview-label {
+    flex: 0 0 auto;
+  }
+
+  .profile-overview-value {
+    max-width: 70%;
+  }
+}
